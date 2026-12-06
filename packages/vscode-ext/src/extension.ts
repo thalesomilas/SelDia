@@ -10,7 +10,7 @@ import { BlockDetector, type SelDiABlock } from './markdown/detector.js';
 import { SelDiADecorator } from './markdown/decorator.js';
 import { SelDiACodeLensProvider } from './markdown/codelens.js';
 import { registerLanguageServer } from './language-server/index.js';
-import { registerValidateTool } from './copilot/validate-tool.js';
+import { registerLanguageModelTools } from './lm-tools/index.js';
 import { SelDiAInteractiveProvider, SelDiAEditorRegistration } from './webview/provider.js';
 import { createSelDiAMarkdownItPlugin } from './markdown-preview/plugin.js';
 import { registerEditCommands, findDocWithBlock } from './edit/commands.js';
@@ -35,8 +35,8 @@ export function activate(context: vscode.ExtensionContext) {
   // ── Language Server (LSP for .sld files) ─────────────────────────────────
   registerLanguageServer(context, engine);
 
-  // ── Copilot tool: validate SelDiA / Mermaid / PlantUML diagrams ──────────
-  registerValidateTool(context, engine);
+  // ── Language Model tool: seldia_validateDiagram ────────────────────────────
+  registerLanguageModelTools(context, engine);
 
   // ── Custom editor for .sld files (interactive diagram editor) ─────────────
   context.subscriptions.push(
