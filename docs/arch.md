@@ -29,9 +29,9 @@ Why this position:
 | `@seldia/cli` | The `seldia` command (commander). See user guide section on the CLI. |
 | `@seldia/interaction` | Types only: the visual-edit and source-map vocabularies shared by the editor and core. The earlier runtime (selection, drag, zoom, undo, source maps) was deleted as dead code. |
 | `@seldia/web` | Lit web components `<seldia-viewer>`, `<seldia-editor>`, `<seldia-live>` and a CodeMirror language definition. |
-| `seldia-vscode` (`packages/vscode-ext`) | The VS Code extension: language server, Markdown preview plugin, visual edit panel, table editor, Marp preview, Markdown-to-PDF, export commands, LM tools. |
+| `seldia-vscode` (`packages/vscode-ext`) | The VS Code extension: language server, Markdown preview plugin, visual edit panel, table editor, Marp preview, Markdown-to-PDF, export commands, one LM tool. |
 
-The agent surface is the extension's LM tools (`seldia_renderDiagram`, `seldia_validateDiagram`, `seldia_checkDiagram`, `seldia_listDiagramTypes`) plus the `seldia-dsl` skill; there is no MCP package (it was removed).
+The only agent surface is one LM tool, `seldia_validateDiagram`. Render/check/list-types tools, the `seldia-dsl` skill and its deploy commands, and the MCP package were removed to keep agent context small; `seldia check` stays in the CLI.
 
 ## 4. Pipeline
 
@@ -57,7 +57,7 @@ Some types carry structure in the node **label** (newline-joined lines) rather t
 
 A `DiagramPlugin` (`plugin/types.ts`) declares an `id`, a `diagramType`, optional lifecycle hooks (`onRegister`, `onActivate`, `onDeactivate`) and, above all, `transform(ast, config) => DiagramIR`, plus optional layout defaults and semantic validation. `DefaultPluginManager` and `InlinePluginRegistry` keep them by id and by type. All plugins are built in and registered by the engine; there is no external discovery. Plugin families: flowchart, sequence, class, state, er, c4, bpmn, component, workitem, floorplan, circuit, pcb, table, and `misc` for the generic and standalone types.
 
-Adding a type touches roughly ten places that the compiler does not link: the `DiagramType` enum; `TYPE_ALIASES` and the separate `diagramTypes` pre-check lists in `parser/parser.ts` (a type missing from the pre-check silently loses its keyword); the plugin registration; per-type branches in `engine.ts`; `layout/metrics.ts`; `POST_ROUTE_TYPES`; `customLayoutFor`; exporter guards; the VS Code CodeLens and completion lists; the TextMate grammar; and the skill docs. One descriptor per type is planned ([improvement plan](improve.md#a2-one-descriptor-per-diagram-type)). A new closed-vocabulary type should say so in its schema (see `workitem/schema.ts`).
+Adding a type touches roughly ten places that the compiler does not link: the `DiagramType` enum; `TYPE_ALIASES` and the separate `diagramTypes` pre-check lists in `parser/parser.ts` (a type missing from the pre-check silently loses its keyword); the plugin registration; per-type branches in `engine.ts`; `layout/metrics.ts`; `POST_ROUTE_TYPES`; `customLayoutFor`; exporter guards; the VS Code CodeLens and completion lists; and the TextMate grammar. One descriptor per type is planned ([improvement plan](improve.md#a2-one-descriptor-per-diagram-type)). A new closed-vocabulary type should say so in its schema (see `workitem/schema.ts`).
 
 ## 5. Import, export and fences
 
@@ -110,7 +110,7 @@ Per-type engine choice is configuration (`layoutEngineByType`, `elkWhenGrouped`,
 - **Table editor** (`webview/table-provider.ts`): a grid editor for GFM tables and `table` fences with merge and chart-directive support.
 - **Marp** (`marp/`): a slide-by-slide preview panel and PDF/PPTX/HTML export. Slide diagrams reuse the same fence renderers; diagram fitting is measured in layout space (`offsetTop`), not `getBoundingClientRect`, so the panel's scale transform is not applied twice.
 - **Markdown to PDF** (`md2pdf/`): a Puppeteer pipeline (diagram injection, TOC, print CSS). Only the extension implements it.
-- **Agent tools** (`lm-tools/`): the three `seldia_*` language-model tools; **skill** deployment commands copy the `seldia-dsl` skill (canonical copy in `resources/skills`).
+- **Agent tool** (`lm-tools/`): `seldia_validateDiagram` only, with a one-line description and capped, one-line-per-diagnostic output.
 - **Packaging**: `vsce package --no-dependencies` is required; `scripts/package-vsix.sh` handles it.
 
 ## 9. Web and CLI

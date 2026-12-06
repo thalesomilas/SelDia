@@ -211,7 +211,7 @@ Questions for a design pass, not conclusions:
 
 #### A2. One descriptor per diagram type
 
-*Problem.* A new type means edits in the enum, two parser lists, per-type branches in `engine.ts`, `layout/metrics.ts`, `POST_ROUTE_TYPES`, `customLayoutFor`, the exporters' guards, CodeLens, completion, the TextMate grammar and the skill docs. The compiler links none of them, and one silent failure is already known: a type missing from the parser's pre-check list loses its type keyword without an error.
+*Problem.* A new type means edits in the enum, two parser lists, per-type branches in `engine.ts`, `layout/metrics.ts`, `POST_ROUTE_TYPES`, `customLayoutFor`, the exporters' guards, CodeLens, completion and the TextMate grammar. The compiler links none of them, and one silent failure is already known: a type missing from the parser's pre-check list loses its type keyword without an error.
 
 *How.* One table in core, `DiagramTypeDescriptor`:
 
@@ -221,7 +221,7 @@ Questions for a design pass, not conclusions:
   editVocabulary, docs: { summary, example } }
 ```
 
-Derive everything else from it: the parser's alias map and pre-check list (today two hardcoded lists, `TYPE_ALIASES` and `diagramTypes` in `packages/core/src/parser/parser.ts`; if another type is added before A2 starts, collapse the two into one first, S), `layoutEngineByType`, `POST_ROUTE_TYPES`, the `is...Exportable` guards, CodeLens gating, LSP completion and hover, `seldia list-types`, and at build time the grammar keywords and the type table in the skill and the user guide. A test asserts every `DiagramType` has a descriptor and that its `docs.example` compiles.
+Derive everything else from it: the parser's alias map and pre-check list (today two hardcoded lists, `TYPE_ALIASES` and `diagramTypes` in `packages/core/src/parser/parser.ts`; if another type is added before A2 starts, collapse the two into one first, S), `layoutEngineByType`, `POST_ROUTE_TYPES`, the `is...Exportable` guards, CodeLens gating, LSP completion and hover, `seldia list-types`, and at build time the grammar keywords and the type table in the user guide. A test asserts every `DiagramType` has a descriptor and that its `docs.example` compiles.
 
 Splitting `render/custom-renderers.ts` (1962 lines) into one file per type falls out of this for free. Do not split large files as a project of its own.
 

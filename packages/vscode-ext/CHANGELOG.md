@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Removed** Copilot/Claude skill deployment (4 commands, status bar item,
+  first-run prompt, walkthrough step, `seldia.copilotSkill.enabled`) and the
+  render/check/list-types LM tools. `seldia_validateDiagram` is the only agent
+  interface left, with a one-line description and capped output.
+
 ## 1.65.0
 
 Unified Diagram-as-Code extension for VS Code: parses Mermaid, PlantUML, and

@@ -63,7 +63,6 @@ Corpus-style tests run over `docs/examples/` (every fence of every demo file) an
 | `packages/cli/test/check.test.ts` | `seldia check`: per-fence report, `--json`, `--max` exit code, bad extension | TypeScript | Run with the CLI suite |
 | `packages/core/test/fixtures/mermaid-corpus/*.mmd` | 9 hand-written Mermaid samples (flowchart, sequence, class, ER, state, gantt, gitGraph, mindmap, pie) | Mermaid | `mermaid-fidelity.test.ts`: import, render, export, re-import |
 | `packages/core/test/fixtures/plantuml-corpus/*.puml` | 7 PlantUML samples (activity, class, component, ER, sequence, state, usecase) | PlantUML | `plantuml-fidelity.test.ts`, `group-layout.test.ts` |
-| `packages/vscode-ext/test/skill-examples.test.ts` | Compiles the examples embedded in the seldia-dsl SKILL.md | TypeScript | Run with the vscode-ext suite |
 | `docs/examples/demo-*.md` | basic, mermaid, plantuml, circuits, readability, marp galleries | Markdown | Documentation and the layout-metrics corpus |
 
 **Readability metrics** (`measureLayout` in `layout/metrics.ts`, also in `docs/layout-metrics.json` and `seldia check`): `labelDetached` (chip more than 16px from its own edge), `labelOnArrowhead` (chip on the last 14px of an edge), `labelEdgeHits` (chip on another edge or a group title band), `groupTitleHits` (edge through a group title), `parallelRunLength` (px of overlapping collinear runs). `tokenViolations(svg)` counts `stroke-width` and `font-size` values that are not DS tokens.
