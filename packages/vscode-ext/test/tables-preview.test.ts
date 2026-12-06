@@ -93,7 +93,7 @@ describe('preview table rendering', () => {
 
   it('deep-links editTable with doc + id + line (never a command: URI)', () => {
     const html = renderLikeVsCode(vscodeLikeMd(), DOC);
-    const links = [...html.matchAll(/href="(vscode:\/\/seldia\.seldia-vscode\/editTable\?[^"]+)"/g)].map((m) => new URL(m[1].replace(/&amp;/g, '&')));
+    const links = [...html.matchAll(/href="(vscode:\/\/ThalesoMilas\.seldia-vscode\/editTable\?[^"]+)"/g)].map((m) => new URL(m[1].replace(/&amp;/g, '&')));
     expect(links).toHaveLength(2);
     expect(links[0].searchParams.get('doc')).toBe('file:///w/doc.md');
     expect(links[0].searchParams.get('line')).toBe('2');
