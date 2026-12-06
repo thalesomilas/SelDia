@@ -81,18 +81,12 @@ else
 fi
 
 # ── Ensure icon exists ────────────────────────────────────────
+# The shipped icon is packages/vscode-ext/media/icon.png (package.json "icon").
+# Fail instead of silently packaging an extension with a missing/default icon.
 ICON_PATH="$ROOT_DIR/packages/vscode-ext/media/icon.png"
 if [ ! -f "$ICON_PATH" ]; then
-  # Try copying from assets as fallback
-  ASSETS_ICON="$ROOT_DIR/assets/icon.png"
-  if [ -f "$ASSETS_ICON" ]; then
-    echo -e "${YELLOW}⚠️  icon.png not found in media/, copying from assets/${NC}"
-    cp "$ASSETS_ICON" "$ICON_PATH"
-    echo -e "${GREEN}✓ Copied icon.png${NC}"
-  else
-    echo -e "${YELLOW}⚠️  No icon.png found — VSIX will use default icon${NC}"
-  fi
-  echo ""
+  echo -e "${RED}✗ media/icon.png missing — restore it (or run scripts/convert-icon.sh)${NC}"
+  exit 1
 fi
 
 # ── Package VSIX ──────────────────────────────────────────────
