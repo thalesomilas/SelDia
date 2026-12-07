@@ -8,7 +8,6 @@ import type { DiagramIR, IRNode, IREdge, IRGroup } from '../ir/types.js';
 import type { SelDiAConfig } from '../config.js';
 import type { ShapeType } from '../types/shapes.js';
 import { DiagramType, EdgeRouting } from '../ir/types.js';
-import { sizeForLabel } from '../layout/text-measure.js';
 import { sizeForShape } from '../render/node-label-geometry.js';
 const ROUTING_MAP: Record<string, EdgeRouting> = {
   straight: EdgeRouting.STRAIGHT, spline: EdgeRouting.SPLINE,

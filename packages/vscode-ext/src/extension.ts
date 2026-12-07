@@ -6,7 +6,7 @@ import * as vscode from 'vscode';
 import { createEngine, exportMermaid, isMermaidExportable, exportPlantUml, isPlantUmlExportable, exportTableGfm } from '@seldia/core';
 import type { CoreEngine } from '@seldia/core';
 import { writeFileSync } from 'fs';
-import { BlockDetector, type SelDiABlock } from './markdown/detector.js';
+import { BlockDetector } from './markdown/detector.js';
 import { SelDiADecorator } from './markdown/decorator.js';
 import { SelDiACodeLensProvider } from './markdown/codelens.js';
 import { registerLanguageServer } from './language-server/index.js';

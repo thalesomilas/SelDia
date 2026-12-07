@@ -31,7 +31,7 @@ Why this position:
 | `@seldia/web` | Lit web components `<seldia-viewer>`, `<seldia-editor>`, `<seldia-live>` and a CodeMirror language definition. |
 | `seldia-vscode` (`packages/vscode-ext`) | The VS Code extension: language server, Markdown preview plugin, visual edit panel, table editor, Marp preview, Markdown-to-PDF, export commands, LM tools. |
 
-The agent surface is the extension's LM tools (`seldia_renderDiagram`, `seldia_validateDiagram`, `seldia_checkDiagram`, `seldia_listDiagramTypes`) plus the `seldia-dsl` skill; there is no MCP package (it was removed).
+The agent surface is a single LM tool, `seldia_validateDiagram` (parse + analyze, one line per error); there is no MCP package and no skill (both were removed).
 
 ## 4. Pipeline
 
@@ -112,7 +112,7 @@ Per-type engine choice is configuration (`layoutEngineByType`, `elkWhenGrouped`,
 - **Markdown visual editor** (`md-editor/`): a `CustomTextEditorProvider` (`seldia.markdownEditor`) that shows a `.md` as blocks. `segments.ts` (pure) cuts the text into front-matter, prose and diagram segments by line range, using the same fence scanner (`edit/blocks.ts`) as the preview, so block ids agree. Prose is rendered with an isolated `marked` instance and diagrams with the preview's fence renderers; the webview (`client.ts` → `media/md-editor.js`) diffs by segment key and posts line-range edits that the host validates against the current text and applies as minimal `WorkspaceEdit`s through `SerialQueue`. The document is never re-serialized.
 - **Marp** (`marp/`): a slide-by-slide preview panel and PDF/PPTX/HTML export. Slide diagrams reuse the same fence renderers; diagram fitting is measured in layout space (`offsetTop`), not `getBoundingClientRect`, so the panel's scale transform is not applied twice.
 - **Markdown to PDF** (`md2pdf/`): a Puppeteer pipeline (diagram injection, TOC, print CSS). Only the extension implements it.
-- **Agent tools** (`lm-tools/`): the three `seldia_*` language-model tools; **skill** deployment commands copy the `seldia-dsl` skill (canonical copy in `resources/skills`).
+- **Agent tool** (`lm-tools/`): the single `seldia_validateDiagram` language-model tool.
 - **Packaging**: `vsce package --no-dependencies` is required; `scripts/package-vsix.sh` handles it.
 
 ## 9. Web and CLI

@@ -31,8 +31,9 @@ import type { CoreEngine, DiagramIR } from '@seldia/core';
 import { importMermaid, importPlantUml, importCircuit, importPcb, fenceToSource } from '@seldia/core';
 import { ICON_SPRITE, icon } from '../shared/icons.js';
 import { blockIdForSource, tableIdForSource } from '../edit/blocks.js';
-import { nextDiagramNumber, anchorForDiagram, captionFor, titleFromDsl, registerDiagram } from './numbering.js';
+import { nextDiagramNumber, anchorForDiagram, titleFromDsl, registerDiagram } from './numbering.js';
 import { readFrontMatterOverrides } from './frontmatter.js';
+import { escapeHtml, escapeAttr } from '../shared/html.js';
 
 // Minimal MarkdownIt interface — matches what VS Code passes to extendMarkdownIt
 type RenderRule = (tokens: any[], idx: number, options: any, env: any, slf: any) => string;
@@ -555,16 +556,4 @@ function deepLink(action: string, params: Record<string, string>): string {
   const present = Object.fromEntries(Object.entries(params).filter(([, v]) => v));
   const q = new URLSearchParams(present).toString();
   return `vscode://${EXTENSION_ID}/${action}${q ? `?${q}` : ''}`;
-}
-
-function escapeHtml(str: string): string {
-  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-function escapeAttr(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
 }

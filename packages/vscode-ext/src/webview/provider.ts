@@ -30,6 +30,7 @@ const FIXED_LAYOUT_TYPES = new Set([
 ]);
 import { EditSession } from '../edit/session.js';
 import { SerialQueue } from '../edit/serial-queue.js';
+import { getNonce } from '../shared/nonce.js';
 
 
 /** Canvas backdrop per diagram theme (the toolbar/menus follow VS Code's theme). */
@@ -41,15 +42,6 @@ const canvasBg = (t: string): string => CANVAS_BG[t] ?? '#ffffff';
 /** CSP nonce for the webview's script tags — a fresh one per render so the
  *  policy can pin `script-src` to exactly the tags we emit instead of
  *  `'unsafe-inline'`. */
-function getNonce(): string {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  let text = '';
-  for (let i = 0; i < 32; i++) {
-    text += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return text;
-}
-
 // -----------------------------------------------------------------------------
 // Custom text editor registration (.sld files)
 // -----------------------------------------------------------------------------

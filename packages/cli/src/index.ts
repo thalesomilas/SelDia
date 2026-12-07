@@ -4,7 +4,7 @@
 // =============================================================================
 
 import { Command } from 'commander';
-import { createEngine, importMermaid, importPlantUml, importCircuit, exportMermaid, fenceToSource, exportPlantUml, exportBpmn, exportSqlDdl, diffDiagrams, measureLayout, checkDiagramQuality, BUILTIN_PALETTES } from '@seldia/core';
+import { createEngine, importMermaid, importPlantUml, importCircuit, exportMermaid, fenceToSource, extractDiagramFences, exportPlantUml, exportBpmn, exportSqlDdl, diffDiagrams, checkDiagramQuality } from '@seldia/core';
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs';
 import { resolve, extname, dirname, basename, join, relative as pathRelative } from 'path';
 import { scanRepo } from './scan.js';
@@ -376,22 +376,6 @@ program
 
 /** Diagram fences of a Markdown file. Same fence rules as scripts/layout-metrics-lib.mjs;
  *  the language-to-source mapping is core fenceToSource (one source of truth). */
-function extractDiagramFences(text: string): Array<{ index: number; lang: string; code: string }> {
-  const out: Array<{ index: number; lang: string; code: string }> = [];
-  const lines = text.split('\n');
-  let lang: string | null = null, buf: string[] = [], fence = '', idx = 0;
-  for (const line of lines) {
-    if (lang === null) {
-      const m = line.match(/^(\s*)(`{3,}|~{3,})\s*([\w-]*)/);
-      if (m) { fence = m[2]; lang = m[3].toLowerCase(); buf = []; }
-    } else if (line.trim().startsWith(fence) && line.trim().replace(/[`~]/g, '') === '') {
-      if (fenceToSource(lang, '') !== null) out.push({ index: ++idx, lang, code: buf.join('\n') });
-      lang = null;
-    } else buf.push(line);
-  }
-  return out;
-}
-
 const checkDiagram = checkDiagramQuality;
 
 program
@@ -406,7 +390,7 @@ program
     const text = readFileSync(inPath, 'utf-8');
     const ext = extname(inPath).toLowerCase();
     let fences: Array<{ index: number; lang: string; code: string }>;
-    if (ext === '.md') fences = extractDiagramFences(text);
+    if (ext === '.md') fences = extractDiagramFences(text).map((f, i) => ({ index: i + 1, lang: f.lang, code: f.code }));
     else if (ext === '.sld' || ext === '.seldia') fences = [{ index: 1, lang: 'seldia', code: text }];
     else { console.error('❌ check accepts .sld, .seldia or .md files'); process.exit(1); }
 

@@ -7,6 +7,7 @@ import type { CoreEngine, Diagnostic } from '@seldia/core';
 import { renderErrorBlock } from './error-handler.js';
 import type { DetectedBlock } from './markdown-parser.js';
 import { anchorForDiagram, captionFor, titleFromDsl } from '../markdown-preview/numbering.js';
+import { escapeAttr } from '../shared/html.js';
 
 export interface InjectorResult {
   /** HTML with SVG diagrams injected */
@@ -61,17 +62,17 @@ export async function injectDiagrams(
         hasError: false,
       });
 
-      const typeBadge = `<span class="seldia-diagram__type-badge">${escapeHtml(block.diagramType)}</span>`;
+      const typeBadge = `<span class="seldia-diagram__type-badge">${escapeAttr(block.diagramType)}</span>`;
 
       injectedHtml = `
 <div class="seldia-diagram" id="${anchor}" data-block-idx="${block.index}">
   <div class="seldia-diagram__header">
-    <span>${escapeHtml(title || `${block.diagramType} diagram`)}</span>
+    <span>${escapeAttr(title || `${block.diagramType} diagram`)}</span>
     ${typeBadge}
   </div>
   ${svg}
   <div class="seldia-diagram__caption">
-    ${escapeHtml(captionFor(n, title))}
+    ${escapeAttr(captionFor(n, title))}
     ${stats ? `<span style="float:right;font-size:8pt;color:#a8a29e;">${stats.nodeCount} nodes · ${stats.edgeCount} edges</span>` : ''}
   </div>
 </div>`;
@@ -101,6 +102,3 @@ export async function injectDiagrams(
   };
 }
 
-function escapeHtml(str: string): string {
-  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}

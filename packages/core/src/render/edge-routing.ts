@@ -20,7 +20,7 @@
 
 import { DS } from './design-system.js';
 import { iconLabelLayout } from './node-label-geometry.js';
-import { clipStartToShape, clipEndToShape, isBoxShape } from './shape-clip.js';
+import { clipStartToShape, isBoxShape } from './shape-clip.js';
 export { clipToShape } from './shape-clip.js';
 import { EdgeRouting, type IRNode, type IREdge, type IRGroup } from '../ir/types.js';
 import type { Point, Rect } from '../types/common.js';
@@ -528,7 +528,6 @@ function manhattanRoute(
 
   // A* state.
   const srcV: GridVertex = { ix: srcIx, iy: srcIy, x: xs[srcIx], y: ys[srcIy] };
-  const tgtV: GridVertex = { ix: tgtIx, iy: tgtIy, x: xs[tgtIx], y: ys[tgtIy] };
 
   interface AStarNode {
     v: GridVertex;

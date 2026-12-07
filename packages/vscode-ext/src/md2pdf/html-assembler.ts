@@ -5,8 +5,9 @@
 // injected diagrams, print CSS, and optional Table of Contents.
 
 import { PRINT_CSS } from './print-css.js';
-import { generateToc, extractHeadings, type TocEntry } from './toc-generator.js';
+import { generateToc, extractHeadings } from './toc-generator.js';
 import type { InjectorResult } from './diagram-injector.js';
+import { escapeAttr } from '../shared/html.js';
 
 export interface AssemblyOptions {
   /** Document title (for <title> tag and page header) */
@@ -82,10 +83,10 @@ export function assembleHtml(
 
   const metadata = options.metadata || {};
   const metaTags = [
-    metadata.author ? `<meta name="author" content="${escapeHtml(metadata.author)}">` : '',
-    metadata.subject ? `<meta name="subject" content="${escapeHtml(metadata.subject)}">` : '',
-    metadata.description ? `<meta name="description" content="${escapeHtml(metadata.description)}">` : '',
-    metadata.keywords?.length ? `<meta name="keywords" content="${escapeHtml(metadata.keywords.join(', '))}">` : '',
+    metadata.author ? `<meta name="author" content="${escapeAttr(metadata.author)}">` : '',
+    metadata.subject ? `<meta name="subject" content="${escapeAttr(metadata.subject)}">` : '',
+    metadata.description ? `<meta name="description" content="${escapeAttr(metadata.description)}">` : '',
+    metadata.keywords?.length ? `<meta name="keywords" content="${escapeAttr(metadata.keywords.join(', '))}">` : '',
   ].filter(Boolean).join('\n  ');
 
   const html = `<!DOCTYPE html>
@@ -93,7 +94,7 @@ export function assembleHtml(
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${escapeHtml(title)}</title>
+  <title>${escapeAttr(title)}</title>
   ${metaTags}
   <style>
     ${PRINT_CSS}
@@ -111,6 +112,3 @@ ${finalBody}
   return { html, estimatedPages };
 }
 
-function escapeHtml(str: string): string {
-  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}

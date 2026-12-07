@@ -12,6 +12,7 @@ import * as vscode from 'vscode';
 import type { CoreEngine } from '@seldia/core';
 import { renderMarpDeck, SHRINK_DIAGRAMS_TO_FIT_JS } from './render.js';
 import { isMarpDocument } from './detect.js';
+import { escapeHtml } from '../shared/html.js';
 
 export const MARP_VIEW_TYPE = 'seldia.marpPreview';
 
@@ -269,6 +270,3 @@ ${SHRINK_DIAGRAMS_TO_FIT_JS}
 </html>`;
 }
 
-function escapeHtml(str: string): string {
-  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}

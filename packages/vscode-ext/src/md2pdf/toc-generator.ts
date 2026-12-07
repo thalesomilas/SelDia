@@ -4,6 +4,7 @@
 // Generates a Table of Contents from the document headings and diagram list.
 
 import { anchorForDiagram, captionFor } from '../markdown-preview/numbering.js';
+import { escapeAttr } from '../shared/html.js';
 
 export interface TocConfig {
   /** Minimum number of diagrams to trigger TOC */
@@ -62,7 +63,7 @@ export function generateToc(
   for (const entry of headings) {
     const indent = entry.level > 1 ? ` class="toc-h${entry.level}"` : '';
     const pageNum = cfg.includePageNumbers ? ' <span style="float:right;color:#94a3b8;"></span>' : '';
-    html += `  <li${indent}><a href="#${entry.anchor}">${escapeHtml(entry.text)}</a>${pageNum}</li>\n`;
+    html += `  <li${indent}><a href="#${entry.anchor}">${escapeAttr(entry.text)}</a>${pageNum}</li>\n`;
   }
 
   // Add diagram entries
@@ -79,7 +80,7 @@ export function generateToc(
       const label = captionFor(n, d.title);
       const icon = d.hasError ? warningIcon : diagramIcon;
       const diagramAnchor = anchorForDiagram(n);
-      html += `  <li class="toc-h2"><a href="#${diagramAnchor}">${icon} ${escapeHtml(label)}</a></li>\n`;
+      html += `  <li class="toc-h2"><a href="#${diagramAnchor}">${icon} ${escapeAttr(label)}</a></li>\n`;
     }
   }
 
@@ -87,6 +88,3 @@ export function generateToc(
   return html;
 }
 
-function escapeHtml(str: string): string {
-  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}

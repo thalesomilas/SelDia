@@ -11,6 +11,8 @@
 // channel `plugin.ts` uses for the once-per-document icon sprite flag.
 // =============================================================================
 
+import { escapeHtml, escapeAttr } from '../shared/html.js';
+
 export interface NumberedDiagram {
   /** 1-based ordinal in document order. */
   n: number;
@@ -140,16 +142,4 @@ export function renderTocHtml(headings: TocHeading[], diagrams: NumberedDiagram[
   }
 
   return parts.join('\n');
-}
-
-function escapeHtml(str: string): string {
-  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-function escapeAttr(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
 }

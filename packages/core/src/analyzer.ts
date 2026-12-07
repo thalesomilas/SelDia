@@ -10,7 +10,6 @@ import { ShapeType } from './types/shapes.js';
 
 export function analyze(ast: DiagramAST): Result<DiagramAST> {
   const diagnostics: Diagnostic[] = [];
-  const warnings: string[] = [];
 
   // Collect all defined node IDs
   const definedIds = new Map<string, ASTNodeDecl>();

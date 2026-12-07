@@ -33,7 +33,7 @@ function flowSpeed(a: unknown): '' | 'fast' | 'slow' | undefined {
 
 import type { ID, Diagnostic, Result, Point, Rect } from './types/common.js';
 import type { DiagramIR, LayoutResult, RenderResult, IRNode, IREdge, IRGroup } from './ir/types.js';
-import { DiagramType, EdgeRouting } from './ir/types.js';
+import { DiagramType } from './ir/types.js';
 import type { DiagramAST } from './ast/nodes.js';
 import type { DiagramPlugin, PluginManager, PluginDiagnostic } from './plugin/types.js';
 import type { Theme, ThemeEffects } from './types/style.js';
@@ -65,7 +65,6 @@ import { layoutWithDagre, layoutWithElkSync, type AutoLayoutResult } from './lay
 import { routeEdgePolyline, routeAllEdges, manualEdgeRoute, centerOf, squareAnchor, computeFans, type Fan } from './render/edge-routing.js';
 import { iconLabelLayout, balancedWrap, shapeTextBox } from './render/node-label-geometry.js';
 import { chipRect, EDGE_LABEL_FONT, computeEdgeLabelPositions, type LabelPlacement } from './render/edge-label-placement.js';
-import { textWidth } from './layout/text-measure.js';
 import { postRoute, postRouteCircuit, edgePathD, arrowheadSvg, groupTitleBand, POST_ROUTE_TYPES, type Hop } from './render/edge-layer.js';
 import { roughRect, roughEllipse, roughPolygon, roughLine, seedFor, type RoughStyle } from './render/rough.js';
 import { DS, readableTextOn, typeSwatch, roleSwatch, seriesColor, setPaletteOverride, clearPaletteOverride, resolvePalette, type Swatch, type SemanticRole } from './render/design-system.js';

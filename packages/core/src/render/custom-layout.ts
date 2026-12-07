@@ -568,7 +568,6 @@ export function layoutSankey(ir: DiagramIR): CustomLayoutResult {
   // still cannot fit is hidden (data.sankeyLabelHidden); the renderer keeps its
   // value in the ribbon's <title>.
   const LABEL_GAP = Math.max(14, ...edges.map((e) => (e.label ? chipSize(e.label).h : 0))) + 2, LABEL_TOP = 12 + Math.ceil(LABEL_GAP / 2);
-  const maxW = Math.max(1, ...edges.map((e) => ((e.data as any)?.sankeyWeight as number) ?? 1));
   const gaps = new Map<number, IREdge[]>();
   for (const e of edges) {
     if (!e.label || !e.waypoints?.length) continue;

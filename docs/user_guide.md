@@ -1815,18 +1815,11 @@ comments are preserved as real PPTX notes.
 | `Ctrl+K V` | `.sld`/`.seldia` or Markdown | Open the diagram in the preview |
 | `Ctrl+Shift+I` | Markdown | Insert a diagram block |
 
-Everything else is a Command Palette entry (`Ctrl+Shift+P`, type "SelDiA"): Export Diagram, Export Diagram to Mermaid / PlantUML, Export Table to Markdown (GFM), Export Markdown to PDF, Edit Diagram Block Visually, Edit Table, Open Interactive Diagram, Open Marp Slide Preview, Export Marp Deck, Reveal Diagram Source, and the Copilot skill commands. Standard editor shortcuts (autocomplete, format, rename) come from the language server and VS Code itself.
+Everything else is a Command Palette entry (`Ctrl+Shift+P`, type "SelDiA"): Export Diagram, Export Diagram to Mermaid / PlantUML, Export Table to Markdown (GFM), Export Markdown to PDF, Edit Diagram Block Visually, Edit Table, Open Interactive Diagram, Open Marp Slide Preview, Export Marp Deck, Reveal Diagram Source. Standard editor shortcuts (autocomplete, format, rename) come from the language server and VS Code itself.
 
 #### Copilot validation tool
 
-The extension registers a Copilot agent-mode tool, `seldia_validate` (reference it in chat as `#seldiaValidate`). It compiles diagrams and returns each problem as `file:line severity: message`, so Copilot can see what is wrong and fix it without you copying errors back. It checks:
-
-- SelDiA DSL: `.sld` / `.seldia` files and ` ```seldia ` fences.
-- Mermaid: `.mmd` files and ` ```mermaid ` fences.
-- PlantUML: `.puml` files and ` ```plantuml ` / ` ```puml ` fences.
-- Circuit and PCB fences.
-
-For a Markdown file it checks every diagram fence and reports lines in the Markdown file. Errors mean the diagram does not render. Warnings are Mermaid or PlantUML statements that are dropped on import, or SelDiA semantic problems. The tool takes `filePath`, or `code` plus `language`; with no arguments it checks the active editor, including unsaved edits. `layout: true` adds readability hints such as edge crossings. Copilot calls it on its own in agent mode; you can also ask, for example "check docs/sample.md with #seldiaValidate and fix the errors".
+The extension registers a Copilot agent-mode tool, `seldia_validateDiagram` (reference it in chat as `#seldiaValidate`). Copilot passes it SelDiA DSL source (and optionally a `fileName` for include resolution) and gets back `OK` or one line per problem (`L<line> <severity>: <message>`, at most 10), so it can see what is wrong and fix it without you copying errors back. Ask, for example, "check this diagram with #seldiaValidate and fix the errors".
 
 ### 11.8 Extension Settings
 
@@ -1843,7 +1836,6 @@ For a Markdown file it checks every diagram fence and reports lines in the Markd
 | `seldia.interactive.enabled` | boolean | `true` | Enable visual editing |
 | `seldia.interactive.undoStackSize` | number | `50` | Undo steps kept for visual edits |
 | `seldia.export.defaultFormat` | `svg` \| `png` \| `pdf` | `svg` | Default export format |
-| `seldia.copilotSkill.enabled` | boolean | `true` | Enable deployment of the SelDiA DSL Copilot skill |
 
 
 ## 12. Programmatic API

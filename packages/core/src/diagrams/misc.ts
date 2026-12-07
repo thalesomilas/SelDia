@@ -15,7 +15,6 @@ const ROUTING_MAP: Record<string, EdgeRouting> = {
 import { ShapeType } from '../types/shapes.js';
 import { sizeForLabel } from '../layout/text-measure.js';
 import { sizeForShape } from '../render/node-label-geometry.js';
-import type { NodeRenderContext } from '../plugin/types.js';
 import { seriesColor } from '../render/design-system.js';
 import {
   renderGanttRow, renderMindmapNode, renderGitCommit, renderDmnNode,

@@ -14,3 +14,11 @@ test_seldia.mjs
 .pairs/
 *.tsbuildinfo
 .tools/
+
+# Generated build output (rebuilt by `npm run build`)
+packages/interaction/src/**/*.js
+packages/interaction/src/**/*.d.ts
+packages/interaction/src/**/*.map
+packages/vscode-ext/media/editor.js
+packages/vscode-ext/media/md-editor.js
+packages/vscode-ext/media/table-editor.js

@@ -19,21 +19,12 @@ import {
   splitMarkdown, collectLinkDefinitions, segmentKeys, replaceLines, insertBlock,
   minimalLineEdit, rewriteImageSrcs, splitLines, INSERT_SNIPPETS, type MdSegment,
 } from './segments.js';
+import { getNonce } from '../shared/nonce.js';
+import { escapeAttr } from '../shared/html.js';
 
 export const MD_EDITOR_VIEW_TYPE = 'seldia.markdownEditor';
 
 const CACHE_LIMIT = 200;
-
-function escapeHtml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
-function getNonce(): string {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  let s = '';
-  for (let i = 0; i < 32; i++) s += chars[Math.floor(Math.random() * chars.length)];
-  return s;
-}
 
 export function isMarkdownEditorEnabled(): boolean {
   return vscode.workspace.getConfiguration('seldia').get<boolean>('markdownEditor.enabled', false);
@@ -205,7 +196,7 @@ export class MarkdownVisualEditorProvider implements vscode.CustomTextEditorProv
       let html: string;
       try {
         if (s.kind === 'frontmatter') {
-          html = `<details class="mde-frontmatter"><summary>Front matter</summary><pre>${escapeHtml(s.raw)}</pre></details>`;
+          html = `<details class="mde-frontmatter"><summary>Front matter</summary><pre>${escapeAttr(s.raw)}</pre></details>`;
         } else if (s.kind === 'diagram') {
           html = this.renderDiagram(s, ++ordinal, doc, env);
         } else {
@@ -219,7 +210,7 @@ export class MarkdownVisualEditorProvider implements vscode.CustomTextEditorProv
           });
         }
       } catch (err: any) {
-        html = `<div class="mde-error">Could not render this block: ${escapeHtml(err?.message || String(err))}</div>`;
+        html = `<div class="mde-error">Could not render this block: ${escapeAttr(err?.message || String(err))}</div>`;
       }
       return {
         key: keys[i], kind: s.kind, startLine: s.startLine, endLine: s.endLine, raw: s.raw, html,
@@ -245,7 +236,7 @@ export class MarkdownVisualEditorProvider implements vscode.CustomTextEditorProv
     else if (lang === 'mermaid') html = renderMermaidBlock(this.engine, source, docUri, false, env, captions);
     else html = renderPlantUmlBlock(this.engine, source, docUri, false, env, captions);
     if (html === null) {
-      html = `<pre class="mde-fallback"><code>${escapeHtml(source)}</code></pre>`;
+      html = `<pre class="mde-fallback"><code>${escapeAttr(source)}</code></pre>`;
     }
     this.diagramCache.set(cacheKey, html);
     return html;

@@ -126,8 +126,6 @@ export class SelDiADecorator {
       // mimics a mini diagram card (VS Code decorations can only show
       // plain text, not HTML — so we use Unicode art + the hover for
       // the real rendered view).
-      const nodeCount = result.ok ? (result.value.stats?.nodeCount ?? '?') : '—';
-      const edgeCount = result.ok ? (result.value.stats?.edgeCount ?? '?') : '—';
 
       options.push({
         range: singleLineRange,

@@ -17,6 +17,7 @@
 
 import { Direction, fenceToSource, type CoreEngine } from '@seldia/core';
 import { renderSelDiABlock, renderMermaidBlock, renderPlantUmlBlock } from '../markdown-preview/plugin.js';
+import { escapeHtml } from '../shared/html.js';
 
 /** Pull the diagram's own bounds out of the SVG `viewBox` a render call just
  *  produced. There's no bounds-returning API on the shared render helpers
@@ -156,15 +157,6 @@ export function renderMarpDeck(engine: CoreEngine, markdown: string): MarpRender
   return { html, css, slideCount, notes };
 }
 
-function hashSource(source: string): string {
-  let h = 0;
-  for (let i = 0; i < source.length; i++) {
-    h = ((h << 5) - h) + source.charCodeAt(i);
-    h = h & h; // Convert to 32-bit
-  }
-  return Math.abs(h).toString(36);
-}
-
 // Marp's <section> is a fixed-size (from the deck's @page size), padded,
 // overflow:hidden block box. The preview's own diagram CSS (seldia-preview.css)
 // only ever *caps* an SVG at its container's width via max-width — it never
@@ -281,14 +273,3 @@ shrinkDiagramsToFit(document);
 </html>`;
 }
 
-function escapeHtml(str: string): string {
-  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-function escapeAttr(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}

@@ -37,13 +37,7 @@ import {
 import { parseTableBody, columnName, chartColumnRef, isNumericColumn, formatChartDirective, TABLE_CHART_KINDS, type TableChartKind } from '@seldia/core';
 import { EditSession } from '../edit/session.js';
 import { SerialQueue } from '../edit/serial-queue.js';
-
-function getNonce(): string {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  let text = '';
-  for (let i = 0; i < 32; i++) text += chars.charAt(Math.floor(Math.random() * chars.length));
-  return text;
-}
+import { getNonce } from '../shared/nonce.js';
 
 type TableWebviewMessage =
   | { type: 'ready' }

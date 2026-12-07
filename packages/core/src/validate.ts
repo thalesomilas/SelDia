@@ -2,8 +2,7 @@
 // SelDiA — diagram validator (SelDiA DSL, Mermaid, PlantUML, circuit, pcb)
 // =============================================================================
 // One entry point that answers "does this diagram compile, and what is wrong
-// with it?" with line-accurate issues. Used by the VS Code Copilot tool
-// (`seldia_validate`) so an agent can see the problems and fix them itself.
+// with it?" with line-accurate issues. A public API for hosts that need whole-pipeline checks.
 // Unlike engine.validate (parse + analyze only) this runs the whole pipeline
 // through render, so e.g. a diagram type with no plugin is reported too.
 

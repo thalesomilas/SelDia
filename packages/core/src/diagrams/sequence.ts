@@ -11,7 +11,6 @@ const ROUTING_MAP: Record<string, EdgeRouting> = {
   straight: EdgeRouting.STRAIGHT, spline: EdgeRouting.SPLINE,
   orthogonal: EdgeRouting.ORTHOGONAL, curved: EdgeRouting.CURVED,
 };
-import { ShapeType } from '../types/shapes.js';
 import type { NodeRenderContext } from '../plugin/types.js';
 import { renderSequenceParticipant } from '../render/custom-renderers.js';
 
