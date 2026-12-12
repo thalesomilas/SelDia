@@ -68,10 +68,24 @@ export interface Diagnostic {
   helpUrl?: string;
 }
 
-/** Result wrapper for operations that can fail */
+/** Result wrapper for operations that can fail. `warnings` is the non-fatal
+ *  channel: findings that did not stop the stage (a layout engine that fell
+ *  back, a skipped statement) but that the user should still see. Absent or
+ *  empty means none, so every pre-existing consumer keeps working unchanged. */
 export type Result<T, E = Diagnostic[]> =
-  | { ok: true; value: T }
-  | { ok: false; errors: E };
+  | { ok: true; value: T; warnings?: Diagnostic[] }
+  | { ok: false; errors: E; warnings?: Diagnostic[] };
+
+/** Warnings carried by a result ([] when it has none). */
+export function warningsOf(r: { warnings?: Diagnostic[] }): Diagnostic[] {
+  return r.warnings ?? [];
+}
+
+/** `r` with `extra` appended to its warnings (returns `r` itself if there is nothing to add). */
+export function withWarnings<R extends { warnings?: Diagnostic[] }>(r: R, ...extra: Array<Diagnostic[] | undefined>): R {
+  const add = extra.flatMap((e) => e ?? []);
+  return add.length ? { ...r, warnings: [...(r.warnings ?? []), ...add] } : r;
+}
 
 /** Direction enum for layout and edges */
 export enum Direction {

@@ -3,7 +3,7 @@
 // =============================================================================
 import { describe, it, expect } from 'vitest';
 import MarkdownIt from 'markdown-it';
-import { blockIdForSource, findSelDiABlocks, findBlockById } from '../src/edit/blocks.js';
+import { blockIdForSource, findSelDiABlocks, findBlockById, scanDiagramBlocks, findBlockAtLine, blockAtLine } from '../src/edit/blocks.js';
 
 describe('findSelDiABlocks', () => {
   it('locates a single fenced block and its source lines', () => {
@@ -79,5 +79,101 @@ describe('block id agreement between preview and host', () => {
     const a = blockIdForSource('diagram flowchart "A" { a: (S) }');
     const b = blockIdForSource('diagram flowchart "B" { a: (S) }');
     expect(a).not.toBe(b);
+  });
+});
+
+// The host's BlockDetector (CodeLens / decorations) and the preview / block
+// editor used to run two independent fence scanners. BlockDetector now maps
+// scanDiagramBlocks, so these cases pin the behaviour they used to disagree on.
+describe('scanDiagramBlocks (shared by BlockDetector and the block editor)', () => {
+  it('strips CRLF: source never carries a trailing \\r', () => {
+    const b = scanDiagramBlocks('```seldia\r\na\r\nb\r\n```\r\n');
+    expect(b).toHaveLength(1);
+    expect(b[0].source).toBe('a\nb');
+  });
+
+  it('derives diagramType from the lang suffix, defaulting to flowchart', () => {
+    const md = ['```seldia', 'a', '```', '```seldia-sequence', 'b', '```', '```mermaid', 'c', '```'].join('\n');
+    expect(scanDiagramBlocks(md).map((b) => b.diagramType)).toEqual(['flowchart', 'sequence', 'flowchart']);
+  });
+
+  it('honors fence length and tildes: a longer opener is not closed by a shorter fence', () => {
+    const md = ['````seldia', 'a', '```', 'still inside', '````', 'after'].join('\n');
+    const [b] = scanDiagramBlocks(md);
+    expect(b.source).toBe('a\n```\nstill inside');
+    expect(b.sourceEndLine).toBe(4);
+    const tilde = scanDiagramBlocks(['~~~seldia', 'x', '~~~'].join('\n'));
+    expect(tilde).toHaveLength(1);
+    expect(tilde[0].source).toBe('x');
+  });
+
+  it('accepts indented fences', () => {
+    const b = scanDiagramBlocks(['  ```seldia', '  a', '  ```'].join('\n'));
+    expect(b).toHaveLength(1);
+    expect(b[0].sourceEndLine).toBe(2);
+  });
+
+  it('does not detect a seldia fence nested inside another code block', () => {
+    const md = ['````md', '```seldia', 'a', '```', '````', '```seldia', 'real', '```'].join('\n');
+    const b = scanDiagramBlocks(md);
+    expect(b).toHaveLength(1);
+    expect(b[0].source).toBe('real');
+    expect(b[0].fenceLine).toBe(5);
+  });
+
+  it('does not treat the closing fence of a plain block as an opener (hint blocks)', () => {
+    // Old detector: the closing ``` of the plain block looked like a bare
+    // opener, so the following hint line produced a phantom block.
+    const md = ['```', 'plain', '```', '// seldia flowchart', 'not a hint block'].join('\n');
+    expect(scanDiagramBlocks(md, { hints: true })).toHaveLength(0);
+  });
+
+  it('hint blocks are opt-in and exclude the hint line from the source', () => {
+    const md = ['```', '// seldia sequence "T"', 'a -> b', '```'].join('\n');
+    expect(scanDiagramBlocks(md)).toHaveLength(0);
+    expect(findSelDiABlocks(md)).toHaveLength(0);
+    const [b] = scanDiagramBlocks(md, { hints: true });
+    expect(b.hinted).toBe(true);
+    expect(b.diagramType).toBe('sequence');
+    expect(b.source).toBe('a -> b');
+    expect(b.sourceStartLine).toBe(2);
+    expect(b.sourceEndLine).toBe(3);
+  });
+
+  it('hint blocks follow the same close-fence rule as ordinary fences', () => {
+    // Old detector only closed hint blocks on an exact, unindented ```.
+    const md = ['````', '// seldia flowchart', 'a', '```', 'b', '````'].join('\n');
+    const [b] = scanDiagramBlocks(md, { hints: true });
+    expect(b.source).toBe('a\n```\nb');
+    expect(b.sourceEndLine).toBe(5);
+  });
+
+  it('findSelDiABlocks is the hint-free view of the same scan', () => {
+    const md = ['```seldia', 'a', '```', '```', '// seldia flowchart', 'b', '```'].join('\n');
+    expect(findSelDiABlocks(md)).toHaveLength(1);
+    expect(scanDiagramBlocks(md, { hints: true })).toHaveLength(2);
+    expect(findSelDiABlocks(md)[0].blockId).toBe(scanDiagramBlocks(md, { hints: true })[0].blockId);
+  });
+});
+
+describe('findBlockAtLine / blockAtLine', () => {
+  const md = ['intro', '```seldia', 'a', '```', 'between', '```mermaid', 'x', '```'].join('\n');
+
+  it('matches from the opening fence through the closing fence inclusive', () => {
+    expect(blockAtLine(md, 0)).toBeUndefined();
+    expect(blockAtLine(md, 1)?.source).toBe('a');
+    expect(blockAtLine(md, 2)?.source).toBe('a');
+    expect(blockAtLine(md, 3)?.source).toBe('a');
+    expect(blockAtLine(md, 4)).toBeUndefined();
+    expect(blockAtLine(md, 6)?.lang).toBe('mermaid');
+  });
+
+  it('covers an unterminated block to the end of the document', () => {
+    const open = ['```seldia', 'a', 'b'].join('\n');
+    expect(blockAtLine(open, 2)?.source).toBe('a\nb');
+  });
+
+  it('works on any scanner result', () => {
+    expect(findBlockAtLine(findSelDiABlocks(md), 5)?.lang).toBe('mermaid');
   });
 });

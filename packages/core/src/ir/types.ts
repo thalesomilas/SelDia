@@ -268,6 +268,8 @@ export interface LayoutResult {
 
 export interface LayoutWarning {
   message: string;
+  /** Stable code, e.g. "W0101" (ELK failed, dagre used instead). */
+  code?: string;
   nodeIds?: ID[];
   edgeIds?: ID[];
 }

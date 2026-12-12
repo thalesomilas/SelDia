@@ -35,8 +35,4 @@ floorplan "Garden House — Ground Floor" {
 
   m1 "clear" { type: "measure", from: "sofa", to: "ct" }
   m2 "walk"  { type: "measure", from: "ktb", to: "Kitchen.east" }
-  node27: [New Node 27] { x: 497, y: 438 }
-  node27: {New Node 27} { x: 497, y: 438 }
-  node27: [New Node 27] { x: 497, y: 438 }
-  node27: [New Node 27] { x: 497, y: 438 }
 }

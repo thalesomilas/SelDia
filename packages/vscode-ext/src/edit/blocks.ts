@@ -49,35 +49,111 @@ export function blockIdForSource(source: string): string {
 
 const FENCE_RE = /^(\s*)(`{3,}|~{3,})\s*(seldia(?:-[\w-]+)?|mermaid|plantuml|puml|uml)\s*$/;
 
-/** Locate every ```seldia, ```mermaid, and ```plantuml fenced block in a Markdown document. */
-export function findSelDiABlocks(markdown: string): SelDiABlockLoc[] {
+/** A fence with no info string: the opener of a `// seldia <type>` hint block
+ *  (or of a plain code block, which is skipped whole). */
+const BARE_FENCE_RE = /^(\s*)(`{3,}|~{3,})\s*$/;
+/** Any other fence opener (```js, ```text title=x, ...). */
+const OTHER_FENCE_RE = /^\s*(`{3,}|~{3,})/;
+const HINT_RE = /^\s*\/\/\s*seldia\s+(\S+)/;
+
+/** A diagram fence found by the shared scanner. */
+export interface DiagramBlockLoc extends SelDiABlockLoc {
+  /** `seldia-<type>` suffix, the `// seldia <type>` hint, or `flowchart` for a
+   *  plain ```seldia (and for mermaid/plantuml fences, which have no suffix). */
+  diagramType: string;
+  /** True for a bare fence whose first line is a `// seldia <type>` hint. The
+   *  hint line is not part of `source`; `sourceStartLine` is fenceLine + 2. */
+  hinted: boolean;
+}
+
+function closeFenceRe(fenceChars: string): RegExp {
+  return new RegExp('^\\s*' + fenceChars[0] + '{' + fenceChars.length + ',}\\s*$');
+}
+
+/** THE block scanner: the single implementation of "which lines of a Markdown
+ *  document are a diagram fence". Everything that needs to find a fence
+ *  (preview deep links, the block editor, the md visual editor, and the
+ *  host's CodeLens/decorations via BlockDetector) goes through here so they
+ *  cannot disagree.
+ *
+ *  Rules (aligned with markdown-it):
+ *  - A closing fence is the same character, at least as long as the opener,
+ *    with nothing after it. A missing close runs to the end of the document.
+ *  - A fence that is not a diagram fence (```js, a bare ``` code block) is
+ *    skipped whole, so a diagram-looking fence nested inside it, or the
+ *    closing fence of a plain block, is never mistaken for a new opener.
+ *  - CRLF is normalized, so `source` never carries a trailing `\r`.
+ *  - `hints: true` additionally recognizes a bare fence whose first line is
+ *    `// seldia <type>`. */
+export function scanDiagramBlocks(markdown: string, opts: { hints?: boolean } = {}): DiagramBlockLoc[] {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
-  const blocks: SelDiABlockLoc[] = [];
+  const blocks: DiagramBlockLoc[] = [];
 
   for (let i = 0; i < lines.length; i++) {
     const m = FENCE_RE.exec(lines[i]);
-    if (!m) continue;
-    const fenceChars = m[2];
-    const lang = m[3];
-    // Find the matching closing fence (same fence character run, no lang).
-    const closeRe = new RegExp('^\\s*' + fenceChars[0] + '{' + fenceChars.length + ',}\\s*$');
-    let j = i + 1;
+    let lang = '';
+    let fenceChars: string;
+    let bodyStart = i + 1;
+    let diagramType = 'flowchart';
+    let hinted = false;
+    if (m) {
+      fenceChars = m[2];
+      lang = m[3];
+      if (lang.startsWith('seldia-')) diagramType = lang.slice('seldia-'.length);
+    } else {
+      const bare = BARE_FENCE_RE.exec(lines[i]);
+      const other = bare ?? OTHER_FENCE_RE.exec(lines[i]);
+      if (!other) continue;
+      fenceChars = bare ? bare[2] : other[1];
+      const hint = bare && opts.hints && i + 1 < lines.length ? HINT_RE.exec(lines[i + 1]) : null;
+      if (!hint) {
+        // Non-diagram code block: skip it whole.
+        const skipRe = closeFenceRe(fenceChars);
+        let j = i + 1;
+        while (j < lines.length && !skipRe.test(lines[j])) j++;
+        i = j;
+        continue;
+      }
+      diagramType = hint[1];
+      hinted = true;
+      bodyStart = i + 2;
+    }
+    const closeRe = closeFenceRe(fenceChars);
+    let j = bodyStart;
     for (; j < lines.length; j++) {
       if (closeRe.test(lines[j])) break;
     }
     const endLine = j < lines.length ? j : lines.length; // tolerate missing close
-    const source = lines.slice(i + 1, endLine).join('\n');
+    const source = lines.slice(bodyStart, endLine).join('\n');
     blocks.push({
       blockId: blockIdForSource(source),
       source,
       fenceLine: i,
-      sourceStartLine: i + 1,
+      sourceStartLine: bodyStart,
       sourceEndLine: endLine,
       lang,
+      diagramType,
+      hinted,
     });
     i = endLine; // continue scanning after the block
   }
   return blocks;
+}
+
+/** Locate every ```seldia, ```mermaid, and ```plantuml fenced block in a Markdown document. */
+export function findSelDiABlocks(markdown: string): SelDiABlockLoc[] {
+  return scanDiagramBlocks(markdown);
+}
+
+/** The block containing `line` (opening fence through closing fence,
+ *  inclusive), or undefined. Works on any scanner result. */
+export function findBlockAtLine<T extends Pick<SelDiABlockLoc, 'fenceLine' | 'sourceEndLine'>>(blocks: readonly T[], line: number): T | undefined {
+  return blocks.find((b) => line >= b.fenceLine && line <= b.sourceEndLine);
+}
+
+/** Scan `markdown` and return the block under `line`. */
+export function blockAtLine(markdown: string, line: number, opts: { hints?: boolean } = {}): DiagramBlockLoc | undefined {
+  return findBlockAtLine(scanDiagramBlocks(markdown, opts), line);
 }
 
 /** Find the block whose id matches, or undefined. */

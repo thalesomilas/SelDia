@@ -60,6 +60,15 @@ describe('seldia exit codes', () => {
     expect(status).toBe(0);
   });
 
+  it('validate and compile exit 1 on a duplicate node ID (A6)', () => {
+    const dup = join(dir, 'dup.sld');
+    writeFileSync(dup, `diagram flowchart "D" {\n    a: [A]\n    a: [Again]\n    a --> b\n}\n`);
+    const v = run(['validate', dup]);
+    expect(v.status).toBe(1);
+    expect(v.stderr).toContain('Duplicate node ID');
+    expect(run(['compile', dup, '-o', join(dir, 'dup.svg')]).status).toBe(1);
+  });
+
   it('validate exits 1 for a file with errors', () => {
     const { status } = run(['validate', badFile]);
     expect(status).toBe(1);

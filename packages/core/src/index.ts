@@ -42,7 +42,7 @@ export { FLOW_KEYFRAMES_CSS, TRACE_CSS, INTERACTIVE_FLOW_CSS, FLOW_DURATION } fr
 
 // Macro/include — literal file-inclusion preprocessor, expanded before parse.
 export { expandIncludes } from './macro/include.js';
-export type { IncludeExpansionResult } from './macro/include.js';
+export type { IncludeExpansionResult, IncludeHost } from './macro/include.js';
 
 // Diagram diff — structural IR comparison for PR review.
 export { diffDiagrams } from './diff/diff.js';

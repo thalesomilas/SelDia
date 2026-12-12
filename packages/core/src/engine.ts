@@ -32,13 +32,13 @@ function flowSpeed(a: unknown): '' | 'fast' | 'slow' | undefined {
 // =============================================================================
 
 import type { ID, Diagnostic, Result, Point, Rect } from './types/common.js';
-import type { DiagramIR, LayoutResult, RenderResult, IRNode, IREdge, IRGroup } from './ir/types.js';
+import type { DiagramIR, LayoutResult, LayoutWarning, RenderResult, IRNode, IREdge, IRGroup } from './ir/types.js';
 import { DiagramType } from './ir/types.js';
 import type { DiagramAST } from './ast/nodes.js';
 import type { DiagramPlugin, PluginManager, PluginDiagnostic } from './plugin/types.js';
 import type { Theme, ThemeEffects } from './types/style.js';
 import type { SelDiAConfig } from './config.js';
-import { DiagnosticSeverity, Direction } from './types/common.js';
+import { DiagnosticSeverity, Direction, warningsOf, withWarnings } from './types/common.js';
 import { DEFAULT_CONFIG } from './config.js';
 import { analyze } from './analyzer.js';
 import { FLOW_KEYFRAMES_CSS } from './render/flow-css.js';
@@ -71,7 +71,7 @@ import { DS, readableTextOn, typeSwatch, roleSwatch, seriesColor, setPaletteOver
 import { customLayoutFor } from './render/custom-layout.js';
 import { escapeXml } from './render/escape.js';
 import { renderFloorplanWalls, renderFloorplanFrame, renderFloorplanTitleBlock, renderFloorplanFloors, renderFloorplanDimensions, renderFloorplanMeasures, renderFloorplanScaleBar, renderFloorplanRoomLabels } from './render/floorplan-render.js';
-import { expandIncludes } from './macro/include.js';
+import { expandIncludes, type IncludeHost } from './macro/include.js';
 // Per-type NODE rendering now dispatches through each plugin's renderNode
 // hook (see plugin/types.ts) — only whole-canvas grammars (charts, sankey,
 // gantt/timeline axes, sequence fragments/messages) and per-type EDGE
@@ -102,10 +102,9 @@ export interface CoreEngine {
   parse(source: string, filePath?: string): Result<DiagramAST>;
   analyze(ast: DiagramAST): Result<DiagramAST>;
   transform(ast: DiagramAST): Result<DiagramIR>;
-  /** Synchronous layout. Always uses the "dagre" engine — the only auto-layout
-   *  algorithm with a synchronous implementation. If the diagram requests
-   *  "elk" via `layout elk`, this silently falls back to dagre; use
-   *  `layoutAsync` to honor an elk request. */
+  /** Synchronous layout, honoring the diagram's requested engine. If ELK was
+   *  requested but fails, dagre is used and a warning (code W0101) is added to
+   *  `LayoutResult.warnings` and to the result's `warnings`. */
   layout(ir: DiagramIR): Result<LayoutResult>;
   /** Async layout. Honors the diagram's requested engine ("dagre" or "elk"),
    *  defaulting to `config.defaultLayoutEngine`. */
@@ -189,6 +188,17 @@ export interface EngineOptions {
   config?: DeepPartialConfig;
   plugins?: DiagramPlugin[];
   themes?: Theme[];
+  /** File access for `include "…"` directives. Defaults to Node's file system
+   *  when running under Node, none in a browser (see macro/include.ts). */
+  includeHost?: IncludeHost;
+}
+
+/** Position for diagnostics that belong to a whole diagram, not a source line. */
+const NO_LOC = { file: '', startLine: 1, startColumn: 1, endLine: 1, endColumn: 1, offset: 0 };
+
+/** Layout/render warnings as `Result` diagnostics. */
+function layoutDiagnostics(warnings: ReadonlyArray<{ message: string; code?: string }>): Diagnostic[] {
+  return warnings.map((w) => ({ severity: DiagnosticSeverity.WARNING, message: w.message, source: NO_LOC, code: w.code ?? 'W0100' }));
 }
 
 // -----------------------------------------------------------------------------
@@ -221,8 +231,10 @@ class SelDiAEngine implements CoreEngine {
   private activeThemeId?: string;
   /** Rough.js flag from a DSL `theme` directive, for the current render call only. */
   private sketchyOverride?: boolean;
+  private readonly includeHost?: IncludeHost;
 
   constructor(options?: EngineOptions) {
+    this.includeHost = options?.includeHost;
     // A shallow spread here would let a caller's partial `render: { theme }`
     // silently blow away the rest of DEFAULT_CONFIG.render (background,
     // sketchy, padding, ...) — merge each known sub-config one level deep so
@@ -252,11 +264,11 @@ class SelDiAEngine implements CoreEngine {
     // parser ever sees it — this is a pure preprocessor pass (see
     // macro/include.ts), not a parser/tokenizer change, so it's safe to run
     // unconditionally: a source with no include directives round-trips
-    // through expandIncludes() unchanged. A missing/circular include is a
-    // hard parse error (there's no `warnings` channel on a successful
-    // Result<DiagramAST> to attach a soft warning to), reported at the top
-    // of the source since the directive line itself was already stripped.
-    const { source: expanded, diagnostics } = expandIncludes(source, filePath);
+    // through expandIncludes() unchanged. A missing/circular include stays a
+    // hard parse error (a diagram with a hole in it is not the diagram that
+    // was written), reported at the top of the source since the directive
+    // line itself was already stripped.
+    const { source: expanded, diagnostics } = expandIncludes(source, filePath, this.includeHost);
     if (diagnostics.length > 0) {
       return {
         ok: false,
@@ -280,12 +292,10 @@ class SelDiAEngine implements CoreEngine {
    *
    * `DiagramPlugin.validate` was declared in the plugin interface but nothing
    * ever called it, so per-type semantics had no way to be enforced. It is
-   * surfaced as its own method rather than folded into `analyze()` because
-   * `Result<T>` has no warnings channel on the success path (the same
-   * constraint the macro/include work hit) — and these findings must not fail
-   * a compile: an incomplete specification is the normal state of a
-   * specification, and refusing to draw one would make the tool useless
-   * exactly when it is most needed.
+   * surfaced as its own method rather than folded into `analyze()` — and
+   * these findings must not fail a compile: an incomplete specification is
+   * the normal state of a specification, and refusing to draw one would make
+   * the tool useless exactly when it is most needed.
    *
    * Returns [] for a type whose plugin declares no checks.
    */
@@ -400,11 +410,23 @@ class SelDiAEngine implements CoreEngine {
         ...ir, nodes, edges: this.applyManualEdgeRoutes(edges, nodes), groups: this.layoutGroups(ir, nodes),
         metadata: metadataPatch ? { ...ir.metadata, ...metadataPatch } : ir.metadata,
       };
-      return { ok: true, value: { diagram: positioned, bounds, warnings: (customWarnings ?? []).map((message) => ({ message })) } };
+      return this.layoutResult(positioned, bounds, (customWarnings ?? []).map((message) => ({ message })));
     }
-    const { nodes, edges, bounds, groupBounds } = this.autoLayout(ir);
+    const warnings: LayoutWarning[] = [];
+    const { nodes, edges, bounds, groupBounds } = this.autoLayout(ir, warnings);
     const positioned: DiagramIR = { ...ir, nodes, edges: this.applyManualEdgeRoutes(edges, nodes), groups: this.layoutGroups(ir, nodes, groupBounds) };
-    return { ok: true, value: { diagram: positioned, bounds, warnings: [] } };
+    return this.layoutResult(positioned, bounds, warnings);
+  }
+
+  /** A successful layout; its warnings are mirrored onto the `Result` warnings channel. */
+  private layoutResult(diagram: DiagramIR, bounds: Rect, warnings: LayoutWarning[]): Result<LayoutResult> {
+    const r: Result<LayoutResult> = { ok: true, value: { diagram, bounds, warnings } };
+    return warnings.length ? { ...r, warnings: layoutDiagnostics(warnings) } : r;
+  }
+
+  /** ELK failed where it was wanted: say so (the layout still comes from dagre). */
+  private elkFallback(err: unknown, warn?: LayoutWarning[]): void {
+    warn?.push({ code: 'W0101', message: `ELK layout failed (${(err as Error)?.message ?? err}); used the dagre layout instead.` });
   }
 
   /** The engine an auto-laid-out diagram asks for: its own `layout …` line,
@@ -427,13 +449,13 @@ class SelDiAEngine implements CoreEngine {
   }
 
   /** Auto layout with the requested engine; ELK failure degrades to dagre. */
-  private autoLayout(ir: DiagramIR): AutoLayoutResult {
+  private autoLayout(ir: DiagramIR, warn?: LayoutWarning[]): AutoLayoutResult {
     const opts = this.resolvedLayoutOptions(ir);
     const requested = this.requestedEngine(ir);
-    if (requested === 'auto') return this.autoPick(ir, opts);
+    if (requested === 'auto') return this.autoPick(ir, opts, warn);
     if (requested === 'elk') {
       try { return layoutWithElkSync(ir, opts); }
-      catch { /* fall through to dagre */ }
+      catch (err) { this.elkFallback(err, warn); /* fall through to dagre */ }
     }
     return layoutWithDagre(ir, opts);
   }
@@ -445,12 +467,12 @@ class SelDiAEngine implements CoreEngine {
    *  and then a neighbour-swap pass; medium ones (<= `autoMaxNodes` nodes and
    *  `autoMaxEdges` edges) one dagre and one ELK; larger ones use ELK alone
    *  (dagre's ordering is superlinear on dense graphs). */
-  private autoPick(ir: DiagramIR, opts: ReturnType<SelDiAEngine['resolvedLayoutOptions']>): AutoLayoutResult {
+  private autoPick(ir: DiagramIR, opts: ReturnType<SelDiAEngine['resolvedLayoutOptions']>, warn?: LayoutWarning[]): AutoLayoutResult {
     const c = this.config;
     if (ir.edges.length < 2) return layoutWithDagre(ir, opts);
     const big = ir.nodes.length > c.autoMaxNodes || ir.edges.length > c.autoMaxEdges;
     if (big) {
-      try { return layoutWithElkSync(ir, { ...opts, elkThoroughness: 3 }); } catch { return layoutWithDagre(ir, opts); }
+      try { return layoutWithElkSync(ir, { ...opts, elkThoroughness: 3 }); } catch (err) { this.elkFallback(err, warn); return layoutWithDagre(ir, opts); }
     }
     const small = ir.nodes.length <= c.autoVariantMaxNodes && ir.edges.length <= c.autoVariantMaxEdges;
     const runs: Array<() => AutoLayoutResult> = [() => layoutWithDagre(ir, opts)];
@@ -503,7 +525,8 @@ class SelDiAEngine implements CoreEngine {
       ...ir,
       nodes: ir.nodes.map((n) => ({ ...n, size: n.size.width > 0 ? n.size : { width: 140, height: 60 } })),
     };
-    const auto = this.autoLayout(sized);
+    const warnings: LayoutWarning[] = [];
+    const auto = this.autoLayout(sized, warnings);
     const autoById = new Map(auto.nodes.map((n) => [n.id, n]));
 
     // Anchor the auto-arranged cluster relative to the pinned nodes: shift
@@ -529,7 +552,7 @@ class SelDiAEngine implements CoreEngine {
     const groups = this.layoutGroups(ir, nodes);
     const positioned: DiagramIR = { ...ir, nodes, edges, groups };
     const bounds = this.computeBounds(nodes, edges, groups);
-    return { ok: true, value: { diagram: positioned, bounds, warnings: [] } };
+    return this.layoutResult(positioned, bounds, warnings);
   }
 
   /** A user-pinned route: the flat `[x1,y1,x2,y2,...]` list from the DSL's
@@ -643,6 +666,7 @@ class SelDiAEngine implements CoreEngine {
     try {
       const fragmentBoxes = (layoutResult.diagram.metadata?.sequenceFragmentBoxes as any[]) ?? [];
       const svg = this.renderToSvg(nodes, edges, finalBounds, layoutResult.diagram.type, groups, fragmentBoxes, layoutResult.diagram.metadata);
+      const warnings = layoutDiagnostics(layoutResult.warnings ?? []);
       return {
         ok: true,
         value: {
@@ -652,6 +676,7 @@ class SelDiAEngine implements CoreEngine {
           height: finalBounds.height,
           stats: { nodeCount: nodes.length, edgeCount: edges.length, groupCount: layoutResult.diagram.groups.length, renderTimeMs: 0 },
         },
+        ...(warnings.length ? { warnings } : {}),
       };
     } catch (err: any) {
       // A renderer (plugin renderNode hook, or a custom whole-canvas grammar)
@@ -685,7 +710,7 @@ class SelDiAEngine implements CoreEngine {
     if (!chart.ok) return chart;
     const meta = { ...layoutResult.diagram.metadata };
     delete meta.tableChart;
-    if (meta.tableChartOnly) return { ok: true, value: { ...chart.value, diagramType: layoutResult.diagram.type } };
+    if (meta.tableChartOnly) return { ok: true, value: { ...chart.value, diagramType: layoutResult.diagram.type }, ...(chart.warnings?.length ? { warnings: chart.warnings } : {}) };
     const table = this.render({ ...layoutResult, diagram: { ...layoutResult.diagram, metadata: meta } });
     if (!table.ok) return table;
     const size = (svg: string) => {
@@ -718,6 +743,7 @@ class SelDiAEngine implements CoreEngine {
         ...table.value, svg, width: w, height: h,
         stats: { ...table.value.stats, nodeCount: table.value.stats.nodeCount + chart.value.stats.nodeCount },
       },
+      ...(table.warnings?.length || chart.warnings?.length ? { warnings: [...warningsOf(table), ...warningsOf(chart)] } : {}),
     };
   }
 
@@ -1358,12 +1384,14 @@ class SelDiAEngine implements CoreEngine {
 
   private esc(s: string): string { return escapeXml(s); }
 
+  // Each stage's warnings are carried to the final result (layout's reach it
+  // through render, which reports the LayoutResult warnings itself).
   compileSync(source: string, filePath?: string): Result<RenderResult> {
     const r1 = this.parse(source, filePath); if (!r1.ok) return r1;
-    const r2 = this.analyze(r1.value); if (!r2.ok) return r2;
-    const r3 = this.transform(r2.value); if (!r3.ok) return r3;
-    const r4 = this.layout(r3.value); if (!r4.ok) return r4;
-    return this.render(r4.value);
+    const r2 = this.analyze(r1.value); if (!r2.ok) return withWarnings(r2, warningsOf(r1));
+    const r3 = this.transform(r2.value); if (!r3.ok) return withWarnings(r3, warningsOf(r1), warningsOf(r2));
+    const r4 = this.layout(r3.value); if (!r4.ok) return withWarnings(r4, warningsOf(r1), warningsOf(r2), warningsOf(r3));
+    return withWarnings(this.render(r4.value), warningsOf(r1), warningsOf(r2), warningsOf(r3));
   }
 
   compileIRSync(ir: DiagramIR): Result<RenderResult> {
@@ -1373,16 +1401,17 @@ class SelDiAEngine implements CoreEngine {
 
   async compile(source: string, filePath?: string): Promise<Result<RenderResult>> {
     const r1 = this.parse(source, filePath); if (!r1.ok) return r1;
-    const r2 = this.analyze(r1.value); if (!r2.ok) return r2;
-    const r3 = this.transform(r2.value); if (!r3.ok) return r3;
-    const r4 = await this.layoutAsync(r3.value); if (!r4.ok) return r4;
-    return this.render(r4.value);
+    const r2 = this.analyze(r1.value); if (!r2.ok) return withWarnings(r2, warningsOf(r1));
+    const r3 = this.transform(r2.value); if (!r3.ok) return withWarnings(r3, warningsOf(r1), warningsOf(r2));
+    const r4 = await this.layoutAsync(r3.value); if (!r4.ok) return withWarnings(r4, warningsOf(r1), warningsOf(r2), warningsOf(r3));
+    return withWarnings(this.render(r4.value), warningsOf(r1), warningsOf(r2), warningsOf(r3));
   }
 
+  /** Parse + analyze findings: errors first, then warnings (an empty list means clean). */
   validate(source: string, filePath?: string): Diagnostic[] {
-    const r1 = this.parse(source, filePath); if (!r1.ok) return r1.errors;
-    const r2 = this.analyze(r1.value); if (!r2.ok) return r2.errors;
-    return [];
+    const r1 = this.parse(source, filePath); if (!r1.ok) return [...r1.errors, ...warningsOf(r1)];
+    const r2 = this.analyze(r1.value);
+    return [...(r2.ok ? [] : r2.errors), ...warningsOf(r1), ...warningsOf(r2)];
   }
 
   getSupportedDiagramTypes(): string[] { return this.plugins.registry.supportedTypes().map(t => t.toString()); }

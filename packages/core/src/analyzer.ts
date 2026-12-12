@@ -19,7 +19,9 @@ export function analyze(ast: DiagramAST): Result<DiagramAST> {
   function collectIds(stmts: any[]) {
     for (const stmt of stmts) {
       if (stmt.kind === 'NodeDecl') {
-        if (definedIds.has(stmt.id)) {
+        // Mind maps use keyword ids (root/branch/leaf) that the plugin
+        // transform makes unique later, so repeats are legitimate there.
+        if (definedIds.has(stmt.id) && ast.type !== 'mindmap') {
           diagnostics.push({
             severity: DiagnosticSeverity.ERROR,
             message: `Duplicate node ID: "${stmt.id}"`,
@@ -80,5 +82,11 @@ export function analyze(ast: DiagramAST): Result<DiagramAST> {
     (ast.body as any[]).push(nd);
   }
 
-  return { ok: true, value: ast };
+  // `ok` follows the diagnostics: any error-severity finding (duplicate IDs)
+  // fails the stage; the rest ride along as warnings.
+  const errors = diagnostics.filter((d) => d.severity === DiagnosticSeverity.ERROR);
+  const warnings = diagnostics.filter((d) => d.severity !== DiagnosticSeverity.ERROR);
+  const extra = warnings.length ? { warnings } : {};
+  if (errors.length) return { ok: false, errors, ...extra };
+  return { ok: true, value: ast, ...extra };
 }

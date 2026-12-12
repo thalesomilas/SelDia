@@ -30,8 +30,37 @@
 //   }
 // =============================================================================
 
-import { readFileSync, existsSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+// This module must stay free of static `node:*` imports: it is reachable from
+// the browser entry (the engine's parse step), so file access is injected as an
+// IncludeHost. Node hosts get one from `@seldia/core/node` (static node:fs), or
+// implicitly from `process.getBuiltinModule` below; a browser has neither, and
+// an include directive then degrades to a diagnostic instead of breaking the
+// bundle.
+
+/** File-system access an include expansion needs; paths are host-native. */
+export interface IncludeHost {
+  readFile(path: string): string;
+  exists(path: string): boolean;
+  resolve(...segments: string[]): string;
+  dirname(path: string): string;
+  cwd(): string;
+}
+
+/** Host from Node's builtin modules without importing them statically, or
+ *  undefined outside Node (browser, workers). Needs Node >= 22.3. */
+function defaultIncludeHost(): IncludeHost | undefined {
+  const load = (globalThis as any).process?.getBuiltinModule as ((id: string) => any) | undefined;
+  const fs = load?.('node:fs');
+  const path = load?.('node:path');
+  if (!fs || !path) return undefined;
+  return {
+    readFile: (p) => fs.readFileSync(p, 'utf-8'),
+    exists: (p) => fs.existsSync(p),
+    resolve: (...s) => path.resolve(...s),
+    dirname: (p) => path.dirname(p),
+    cwd: () => (globalThis as any).process.cwd(),
+  };
+}
 
 const INCLUDE_RE = /^([ \t]*)include\s+["']([^"']+)["']\s*$/;
 
@@ -55,10 +84,20 @@ export interface IncludeExpansionResult {
  * `filePath` (used to resolve relative include paths; pass the diagram's own
  * path, or omit if `source` has no relative includes to resolve).
  */
-export function expandIncludes(source: string, filePath?: string): IncludeExpansionResult {
+export function expandIncludes(source: string, filePath?: string, host?: IncludeHost): IncludeExpansionResult {
   const includedFiles: string[] = [];
   const diagnostics: string[] = [];
-  const baseDir = filePath ? dirname(resolve(filePath)) : process.cwd();
+  // No directive, nothing to do (and no file system needed).
+  if (!source.split('\n').some((l) => INCLUDE_RE.test(l))) return { source, includedFiles, diagnostics };
+  const fsHost = host ?? defaultIncludeHost();
+  if (!fsHost) {
+    // No file system here (browser): drop the directives, say so once.
+    diagnostics.push('include directives are not supported in this environment (no file system access)');
+    const stripped = source.split('\n').filter((l) => !INCLUDE_RE.test(l)).join('\n');
+    return { source: stripped, includedFiles, diagnostics };
+  }
+  const { readFile, exists: existsSync, resolve, dirname } = fsHost;
+  const baseDir = filePath ? dirname(resolve(filePath)) : fsHost.cwd();
 
   const expand = (text: string, currentDir: string, stack: string[]): string => {
     const lines = text.split('\n');
@@ -78,7 +117,7 @@ export function expandIncludes(source: string, filePath?: string): IncludeExpans
       }
       let fragment: string;
       try {
-        fragment = readFileSync(resolved, 'utf-8');
+        fragment = readFile(resolved);
       } catch (err: any) {
         diagnostics.push(`Failed to read include "${rawPath}": ${err.message}`);
         continue;

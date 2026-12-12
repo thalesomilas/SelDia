@@ -30,6 +30,14 @@ function printBanner(): void {
   console.error(banner);
 }
 
+/** Non-fatal findings (layout fallbacks, skipped statements) go to stderr, so stdout stays machine-readable. */
+function printWarnings(r: { warnings?: Array<{ message: string; source?: { file?: string; startLine: number } }> }, label?: string): void {
+  for (const w of r.warnings ?? []) {
+    const line = w.source?.file ? `Line ${w.source.startLine}: ` : '';
+    console.error(`⚠️  ${label ? label + ': ' : ''}${line}${w.message}`);
+  }
+}
+
 const program = new Command();
 
 program
@@ -63,6 +71,7 @@ program
       for (const file of files) {
         const source = readFileSync(resolve(dir, file), 'utf-8');
         const result = await engine.compile(source, file);
+        printWarnings(result, file);
         if (result.ok) {
           const outFile = resolve(outDir, file.replace(/\.(sld|seldia)$/, '.svg'));
           writeFileSync(outFile, result.value.svg);
@@ -91,6 +100,7 @@ program
     const start = Date.now();
     const result = await engine.compile(source, inPath);
     const elapsed = Date.now() - start;
+    printWarnings(result);
 
     if (result.ok) {
       // -o may point into a directory that does not exist yet; create it
@@ -154,6 +164,7 @@ function registerImportRenderCommand(
 
       const engine = createEngine({ config: { defaultTheme: options.theme, render: { theme: options.theme } } });
       const result = engine.compileIRSync(ir);
+      printWarnings(result);
       if (!result.ok) {
         console.error('❌ Rendering failed:');
         for (const err of result.errors) console.error(`   ${err.message}`);
@@ -217,6 +228,7 @@ program
 
       const result = await engine.compile(item.source, item.file);
       const relFile = relativeLabel(root, item.file);
+      printWarnings(result, `${relFile}${item.kind === 'md-fence' ? `:${item.line}` : ''}`);
       if (result.ok) {
         writeFileSync(outFile, result.value.svg);
         console.log(`✅ ${relFile}${item.kind === 'md-fence' ? `:${item.line}` : ''} → ${relativeLabel(process.cwd(), outFile)}`);
@@ -279,6 +291,8 @@ program
       for (const err of r2.errors) console.error(`   [${err.severity}] Line ${err.source.startLine}: ${err.message}`);
       process.exit(1);
     }
+    printWarnings(r1);
+    printWarnings(r2);
     const r3 = engine.transform(r2.value);
     if (!r3.ok) {
       console.error('❌ Transform failed:');
@@ -506,6 +520,7 @@ program
     async function compileDiagram() {
       const source = readFileSync(inPath, 'utf-8');
       const result = await engine.compile(source, inPath);
+      printWarnings(result);
       currentSvg = result.ok
         ? result.value.svg
         : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 200"><rect width="600" height="200" fill="#fff5f5"/><text x="300" y="100" text-anchor="middle" fill="#e53e3e" font-family="monospace" font-size="14">Compilation Error — Check console</text></svg>`;

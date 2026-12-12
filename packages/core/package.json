@@ -7,6 +7,7 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": "./dist/index.js",
+    "./node": "./dist/node.js",
     "./types/*": "./dist/types/*.js",
     "./ir/types": "./dist/ir/types.js",
     "./ast/nodes": "./dist/ast/nodes.js",

@@ -5,6 +5,7 @@
 // and tracks them across document edits.
 
 import * as vscode from 'vscode';
+import { scanDiagramBlocks, findBlockAtLine } from '../edit/blocks.js';
 
 export interface SelDiABlock {
   /** Unique block ID within the document */
@@ -43,14 +44,6 @@ export type BlockDetectionListener = (blocks: SelDiABlock[]) => void;
 export type DetectorDisposeListener = (document: vscode.TextDocument) => void;
 
 export class BlockDetector {
-  private static readonly FENCE_PATTERN = /^```(\w*)$/;
-  // Leading indentation and 3+ backticks/tildes, with a closing fence of at
-  // least as many of the same characters — aligned with findSelDiABlocks in
-  // edit/blocks.ts, so both scanners agree on what a seldia fence is.
-  private static readonly SELDIA_PATTERN = /^(\s*)(`{3,}|~{3,})\s*(seldia(?:-([\w-]+))?)\s*$/;
-  private static readonly COMMENT_HINT = /^\/\/\s*seldia\s+(\S+)/;
-  private static readonly CLOSE_FENCE = /^```$/;
-
   private document: vscode.TextDocument;
   private blocks: SelDiABlock[] = [];
   private listeners: BlockDetectionListener[] = [];
@@ -131,7 +124,7 @@ export class BlockDetector {
    * Get block at a given position.
    */
   getBlockAtPosition(position: vscode.Position): SelDiABlock | undefined {
-    return this.blocks.find(b => b.range.contains(position));
+    return findBlockAtLine(this.blocks.map(b => ({ block: b, fenceLine: b.startLine, sourceEndLine: b.endLine })), position.line)?.block;
   }
 
   /**
@@ -150,101 +143,30 @@ export class BlockDetector {
     }, 300); // Debounce 300ms after last edit
   }
 
+  /** Delegates to the shared scanner (edit/blocks.ts) so the host's CodeLens
+   *  and decorations agree with the preview, the block editor and the md
+   *  visual editor on what a fence is. Only SelDiA fences are surfaced here
+   *  (mermaid/plantuml fences are rendered elsewhere); `// seldia <type>` hint
+   *  blocks are enabled. */
   private detectBlocks(): SelDiABlock[] {
-    const blocks: SelDiABlock[] = [];
     const text = this.document.getText();
-    const lines = text.split('\n');
-    let i = 0;
-    let blockIndex = 0;
-
-    while (i < lines.length) {
-      const line = lines[i];
-
-      // Check for a seldia fence (```seldia / ~~~seldia, optionally indented)
-      const seldiaMatch = line.match(BlockDetector.SELDIA_PATTERN);
-      if (seldiaMatch) {
-        const diagramType = seldiaMatch[4] || 'flowchart'; // seldia-flowchart → flowchart, plain seldia → default to flowchart
-        const fenceChars = seldiaMatch[2];
-        // Matching closing fence: same character run, at least as long as the
-        // opener (so ```` closes ```), optionally indented — as in
-        // findSelDiABlocks.
-        const closeRe = new RegExp('^\\s*' + fenceChars[0] + '{' + fenceChars.length + ',}\\s*$');
-        const startLine = i;
-        const sourceLines: string[] = [];
-        i++;
-
-        // Collect lines until closing fence
-        while (i < lines.length && !closeRe.test(lines[i])) {
-          sourceLines.push(lines[i]);
-          i++;
-        }
-
-        const endLine = i; // line with ```
-        const source = sourceLines.join('\n');
-        const startPos = new vscode.Position(startLine, 0);
-        const endPos = new vscode.Position(endLine, lines[endLine]?.length || 0);
-        const range = new vscode.Range(startPos, endPos);
-
-        blocks.push({
-          id: `seldia-block-${blockIndex}`,
-          index: blockIndex,
-          diagramType,
-          source,
-          range,
-          startLine,
-          endLine,
-          rendered: false,
-          hasError: false,
-        });
-        blockIndex++;
-        i++;
-        continue;
-      }
-
-      // Check for generic fenced code block with comment hint `// seldia`
-      const fenceMatch = line.match(BlockDetector.FENCE_PATTERN);
-      if (fenceMatch && fenceMatch[1] === '') {
-        // Generic ``` fence, check if first line inside has // seldia hint
-        const nextLine = i + 1 < lines.length ? lines[i + 1] : '';
-        const hintMatch = nextLine.match(BlockDetector.COMMENT_HINT);
-        if (hintMatch) {
-          const diagramType = hintMatch[1];
-          const startLine = i;
-          const sourceLines: string[] = [];
-          i += 2; // skip fence and hint line
-
-          while (i < lines.length && !BlockDetector.CLOSE_FENCE.test(lines[i])) {
-            sourceLines.push(lines[i]);
-            i++;
-          }
-
-          const endLine = i;
-          const source = sourceLines.join('\n');
-          const startPos = new vscode.Position(startLine, 0);
-          const endPos = new vscode.Position(endLine, lines[endLine]?.length || 0);
-          const range = new vscode.Range(startPos, endPos);
-
-          blocks.push({
-            id: `seldia-block-${blockIndex}`,
-            index: blockIndex,
-            diagramType,
-            source,
-            range,
-            startLine,
-            endLine,
-            rendered: false,
-            hasError: false,
-          });
-          blockIndex++;
-          i++;
-          continue;
-        }
-      }
-
-      i++;
-    }
-
-    return blocks;
+    const lines = text.replace(/\r\n/g, '\n').split('\n');
+    return scanDiagramBlocks(text, { hints: true })
+      .filter((b) => b.hinted || b.lang.startsWith('seldia'))
+      .map((b, index) => ({
+        id: `seldia-block-${index}`,
+        index,
+        diagramType: b.diagramType,
+        source: b.source,
+        range: new vscode.Range(
+          new vscode.Position(b.fenceLine, 0),
+          new vscode.Position(b.sourceEndLine, lines[b.sourceEndLine]?.length || 0)
+        ),
+        startLine: b.fenceLine,
+        endLine: b.sourceEndLine,
+        rendered: false,
+        hasError: false,
+      }));
   }
 
   private notifyListeners(): void {

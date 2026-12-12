@@ -241,7 +241,16 @@ Splitting `render/custom-renderers.ts` (1962 lines) into one file per type falls
 - `@seldia/interaction` is types only. Fold it into core as a subpath export and drop the package.
 - `lint` is `echo lint` in every package. Add a minimal ESLint config plus the grep gates from A1 and L2.
 - The GitHub Action (`.github/actions/seldia-render`) has never run on a real runner. Do one manual run in a scratch repo before anyone relies on it; [F1](#f1-drift-check) and [F3](#f3-visual-diff-for-pull-requests) both build on it.
+- `tsconfig.base.json` has `noUnusedLocals` and `noUnusedParameters` off. Turn them on and fix or prefix what they flag.
 - Cache compiled fences in the Markdown preview by source, theme and config, so typing in one paragraph does not recompile every diagram in the document. *Verify first* that it does not already.
+
+#### A6. Errors and warnings that reach the user (M)
+
+*Problem.* Several failures are computed or caught and then dropped. *Verify first* each against the current code.
+
+- The plugin lifecycle and grammar-extension API is declared but never used, while `engine.ts` keeps per-type renderer ladders. Either connect it (through [A2](#a2-one-descriptor-per-diagram-type)) or delete it. *Verified:* `onRegister`, `onActivate`, `onDeactivate`, `getGrammarExtensions`, `getASTNodeTypes`, `getThemeOverrides` and `PluginManager.install`/`activateAll`/`buildMergedGrammar` have no caller outside `plugin-manager.ts`; the engine registers built-ins with `registry.register` and never activates them. Needs a decision: connect or delete.
+- The language server (`packages/vscode-ext/src/language-server/diagnostics.ts`) still shows only parse/analyze/semantic findings. Show `Result.warnings` (for example the ELK fallback, code W0101) from `engine.compile`/`layout` there as warning diagnostics.
+- `examples/floorplan-garden-house.sld` ends with four stray duplicate `node27` lines. They now fail analysis (duplicate IDs are errors), so `test/parser-examples.test.ts` fails on that file until they are deleted. Other packages' fixtures were not scanned for duplicate IDs.
 
 ## 6. Features
 
