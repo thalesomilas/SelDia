@@ -27,10 +27,11 @@ export class EditSession {
   private _version = 0;
   private _undoStack: EditSessionEntry[] = [];
   private _redoStack: EditSessionEntry[] = [];
-  private readonly _maxStack = 50;
+  private readonly _maxStack: number;
 
-  constructor(initialSource: string) {
+  constructor(initialSource: string, maxUndoSteps = 50) {
     this._source = initialSource;
+    this._maxStack = Math.max(1, maxUndoSteps);
   }
 
   get source(): string {

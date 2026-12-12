@@ -1,7 +1,7 @@
 {
   "name": "@seldia/cli",
   "version": "1.81.0",
-  "description": "SelDiA CLI: compile, validate, serve, init diagram-as-code files",
+  "description": "SelDiA CLI: compile, validate, render, export, diff and init diagram-as-code files",
   "type": "module",
   "main": "./dist/index.js",
   "bin": {
@@ -31,10 +31,7 @@
   },
   "dependencies": {
     "@seldia/core": "*",
-    "commander": "^12.0.0",
-    "chokidar": "^4.0.0",
-    "marked": "^15.0.0",
-    "puppeteer": "^24.0.0"
+    "commander": "^12.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

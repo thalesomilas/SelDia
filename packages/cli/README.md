@@ -45,14 +45,30 @@ seldia serve diagram.sld --port 8080
 
 ### `init`
 
-Scaffold a new SelDiA diagram:
+Scaffold a new SelDiA diagram. Signature: `init <type> [-o <path>]` — the diagram type is a positional argument, there is no `--type` flag:
 
 ```bash
-seldia init my-diagram.sld
-seldia init --type sequence my-sequence.sld
-seldia init --type c4-context system-context.sld
+seldia init flowchart
+seldia init sequence -o my-sequence.sld
+seldia init c4-context -o system-context.sld
+```
+
+### `render`
+
+Render every `.sld` file and ```` ```seldia ```` fenced block under a directory to SVG:
+
+```bash
+seldia render docs -o diagrams
+```
+
+### `export`
+
+Export a `.sld` file to another diagram format:
+
+```bash
+seldia export diagram.sld --to mermaid -o diagram.mmd
 ```
 
 ## License
 
-MIT
+AGPL-3.0-or-later

@@ -60,8 +60,9 @@ The wedge is *drift*, not drawing. See the positioning section of [docs/arch.md]
 
 > `@seldia/core`'s engine implements layout and Rough.js rendering inline; the
 > former `@seldia/render` and `@seldia/layout` packages were unused and have
-> been removed. `@seldia/interaction` is live — the VS Code extension's Edit
-> mode uses it for zoom/pan, selection, and undo/redo.
+> been removed. `@seldia/interaction` is types-only — the visual-edit and
+> source-map vocabularies the VS Code extension implements; its earlier
+> runtime was deleted as dead code.
 
 ## Quick Start
 

@@ -85,6 +85,6 @@ describe('seldia export --to bpmn / sql-ddl', () => {
   it('lists all supported targets on an unsupported --to', () => {
     const { stderr, status } = run(['export', flowchartFile, '--to', 'graphml']);
     expect(status).not.toBe(0);
-    expect(stderr).toMatch(/mermaid, plantuml, bpmn, sql-ddl/);
+    expect(stderr).toMatch(/mermaid, plantuml \(alias: puml\), bpmn, sql-ddl/);
   });
 });

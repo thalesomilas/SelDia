@@ -190,7 +190,7 @@ export class SelDiAInteractiveProvider {
     panel.iconPath = vscode.Uri.joinPath(extensionUri, 'media', 'icon.png');
     this._engine = engine;
     this._currentSource = source;
-    this._editSession = new EditSession(source);
+    this._editSession = new EditSession(source, vscode.workspace.getConfiguration('seldia').get<number>('interactive.undoStackSize', 50));
     this._sourceUri = sourceUri || null;
     this._blockId = blockId || null;
 
@@ -871,7 +871,20 @@ export class SelDiAInteractiveProvider {
 
   // ── Message Handler (from webview) ──────────────────────────────────────
 
+  /** Message types that mutate the diagram source. `seldia.interactive.enabled`
+   *  = false turns the panel view-only: these are dropped before dispatch. */
+  private static readonly EDIT_MESSAGES = new Set([
+    'nodeDragged', 'layoutGesture', 'autoLayout', 'furnitureRotated', 'labelEdited',
+    'nodeAdded', 'nodeDeleted', 'edgeAdded', 'edgeReconnected', 'edgeDeleted',
+    'undoRequested', 'redoRequested', 'styleEdited', 'requestStyleEdit',
+  ]);
+
+  private interactiveEnabled(): boolean {
+    return vscode.workspace.getConfiguration('seldia').get<boolean>('interactive.enabled', true);
+  }
+
   private handleMessage(msg: any): void {
+    if (!this.interactiveEnabled() && SelDiAInteractiveProvider.EDIT_MESSAGES.has(msg.type)) return;
     switch (msg.type) {
       case 'ready':
         this.syncUndoRedo();

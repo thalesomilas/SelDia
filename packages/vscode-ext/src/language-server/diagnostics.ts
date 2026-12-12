@@ -27,12 +27,28 @@ export class SelDiADiagnosticsProvider {
    */
   register(context: vscode.ExtensionContext): void {
     context.subscriptions.push(this.diagnosticCollection);
+    // Disposing the provider clears the debounce timers (see dispose()).
+    context.subscriptions.push(this);
 
     // Listen for document changes
     context.subscriptions.push(
       vscode.workspace.onDidChangeTextDocument((event) => {
         if (event.document.languageId !== 'seldia') return;
         this.scheduleValidate(event.document);
+      })
+    );
+
+    // Drop diagnostics for a document once it is closed, so stale errors
+    // don't linger in the Problems panel for a file that's no longer open.
+    context.subscriptions.push(
+      vscode.workspace.onDidCloseTextDocument((document) => {
+        const key = document.uri.toString();
+        const timer = this.debounceTimers.get(key);
+        if (timer) {
+          clearTimeout(timer);
+          this.debounceTimers.delete(key);
+        }
+        this.diagnosticCollection.set(document.uri, undefined);
       })
     );
 
@@ -85,21 +101,20 @@ export class SelDiADiagnosticsProvider {
     const source = document.getText();
     const filePath = document.uri.fsPath;
 
-    // Run validation through the engine
-    const diagnostics = this.engine.validate(source, filePath);
+    const vscodeDiagnostics: vscode.Diagnostic[] = [];
 
-    // Convert to VS Code diagnostics
-    const vscodeDiagnostics: vscode.Diagnostic[] = diagnostics.map((d) =>
-      this.toVSCodeDiagnostic(d, document)
-    );
+    // One parse serves both the syntax/analysis path and the semantic checks
+    // below — engine.validate() itself parses, so calling it and then parsing
+    // again for validateSemantics ran the parser twice per keystroke.
+    const parsed = this.engine.parse(source, filePath);
 
-    // Syntax is clean → add the diagram type's own semantic checks (e.g. a
-    // `table`'s invalid `^`/`<` merges). These degrade at render time rather
-    // than failing the compile, so they are warnings on the offending line.
-    if (!diagnostics.length) {
-      const ast = this.engine.parse(source, filePath);
-      if (ast.ok) {
-        for (const d of this.engine.validateSemantics(ast.value)) {
+    if (parsed.ok) {
+      const analyzed = this.engine.analyze(parsed.value);
+      if (analyzed.ok) {
+        // Syntax is clean → add the diagram type's own semantic checks (e.g. a
+        // `table`'s invalid `^`/`<` merges). These degrade at render time rather
+        // than failing the compile, so they are warnings on the offending line.
+        for (const d of this.engine.validateSemantics(analyzed.value)) {
           if (d.line === undefined) continue; // no location to point at
           const line = Math.min(Math.max(0, (d.line ?? 1) - 1), document.lineCount - 1);
           const diag = new vscode.Diagnostic(
@@ -112,6 +127,14 @@ export class SelDiADiagnosticsProvider {
           diag.source = 'seldia';
           vscodeDiagnostics.push(diag);
         }
+      } else {
+        for (const d of analyzed.errors) {
+          vscodeDiagnostics.push(this.toVSCodeDiagnostic(d, document));
+        }
+      }
+    } else {
+      for (const d of parsed.errors) {
+        vscodeDiagnostics.push(this.toVSCodeDiagnostic(d, document));
       }
     }
 

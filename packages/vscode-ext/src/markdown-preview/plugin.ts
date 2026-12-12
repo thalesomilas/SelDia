@@ -61,19 +61,30 @@ export interface MarkdownIt {
 export { blockIdForSource };
 
 export interface SelDiAMarkdownItPluginOptions {
-  /** Render numbered captions under diagrams. Default true. */
-  captionsEnabled?: boolean;
-  /** Let the preview script inject the auto-TOC. Default true. */
-  tocEnabled?: boolean;
+  /** Render numbered captions under diagrams. A function is re-read on every
+   *  render, so a settings change takes effect on the next preview refresh.
+   *  Default true. */
+  captionsEnabled?: boolean | (() => boolean);
+  /** Let the preview script inject the auto-TOC. A function is re-read on
+   *  every render. Default true. */
+  tocEnabled?: boolean | (() => boolean);
   /** Style GFM tables and give them an Edit/Copy-as-CSV toolbar. Default true.
    *  A function is re-read on every render, so a settings change takes effect
    *  on the next preview refresh without re-creating the plugin. */
   tablesEnabled?: boolean | (() => boolean);
+  /** Render seldia/mermaid/plantuml fences as diagrams at all (the host's
+   *  `seldia.markdown.enabled`). When false, every fence falls through to the
+   *  default code-block rendering. A function is re-read on every render. */
+  diagramRenderingEnabled?: boolean | (() => boolean);
 }
+
+const resolveFlag = (value: boolean | (() => boolean) | undefined): boolean =>
+  typeof value === 'function' ? value() : (value ?? true);
 
 export function createSelDiAMarkdownItPlugin(engine: CoreEngine, options: SelDiAMarkdownItPluginOptions = {}) {
   const captionsEnabled = options.captionsEnabled ?? true;
   const tocEnabled = options.tocEnabled ?? true;
+  const diagramRenderingEnabled = options.diagramRenderingEnabled ?? true;
   return function seldiaPlugin(md: MarkdownIt) {
     // Stash this document's seldia_toc/seldia_captions front-matter overrides
     // onto `env` before rendering starts, so the fence rule (which never sees
@@ -139,6 +150,13 @@ export function createSelDiAMarkdownItPlugin(engine: CoreEngine, options: SelDiA
       const token = tokens[idx];
       const lang = token.info?.trim().split(/\s+/)[0] || '';
 
+      // Host setting off (seldia.markdown.enabled) → SelDiA is not installed:
+      // every fence, including seldia/mermaid/plantuml ones, renders as a
+      // plain code block, exactly as if this plugin were not registered.
+      if (!resolveFlag(diagramRenderingEnabled)) {
+        return defaultFence(tokens, idx, options, env, slf);
+      }
+
       // ICON_SPRITE is a ~7KB block of <symbol id="seldia-icon-*"> defs that
       // every rendered block needs, but only one copy may be emitted per
       // document — duplicate ids are invalid HTML and pure payload bloat on
@@ -180,8 +198,8 @@ export function createSelDiAMarkdownItPlugin(engine: CoreEngine, options: SelDiA
       } catch {
         docOverrides = {};
       }
-      const effectiveCaptionsEnabled = docOverrides.captions ?? captionsEnabled;
-      const effectiveTocEnabled = docOverrides.toc ?? tocEnabled;
+      const effectiveCaptionsEnabled = docOverrides.captions ?? resolveFlag(captionsEnabled);
+      const effectiveTocEnabled = docOverrides.toc ?? resolveFlag(tocEnabled);
 
       // A hidden marker carrying the toc setting to the preview script, which
       // has no access to `vscode.workspace.getConfiguration` from inside the

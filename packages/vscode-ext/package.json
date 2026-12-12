@@ -43,6 +43,13 @@
     "onLanguage:markdown",
     "onLanguageModelTool:seldia_validateDiagram"
   ],
+  "capabilities": {
+    "virtualWorkspaces": false,
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Diagram editing, validation and SVG export work in untrusted workspaces; PDF/PPTX/Marp export is unavailable because it drives a headless browser."
+    }
+  },
   "main": "./dist/extension.cjs",
   "type": "module",
   "scripts": {
@@ -124,17 +131,11 @@
     "markdown.previewStyles": [
       "./media/seldia-preview.css"
     ],
-    "markdown.markdownItPlugins": true,
-    "markdown.previewScripts": [
-      "./dist/seldia-preview.js"
-    ],
-    "markdown.previewStyles": [
-      "./media/seldia-preview.css"
-    ],
     "commands": [
       {
         "command": "seldia.toggleView",
-        "title": "SelDiA: Toggle Code / Diagram View"
+        "title": "SelDiA: Toggle Code / Diagram View",
+        "icon": "$(preview)"
       },
       {
         "command": "seldia.openPreview",
@@ -316,6 +317,22 @@
         {
           "command": "seldia.openMarkdownTextEditor",
           "when": "seldia.mdVisualEditorActive"
+        },
+        {
+          "command": "seldia.openInteractive",
+          "when": "editorLangId == seldia"
+        },
+        {
+          "command": "seldia.editBlockVisually",
+          "when": "editorLangId == markdown"
+        },
+        {
+          "command": "seldia.editTable",
+          "when": "editorLangId == markdown || editorLangId == seldia"
+        },
+        {
+          "command": "seldia.revealSource",
+          "when": "false"
         }
       ]
     },
@@ -328,7 +345,7 @@
       {
         "command": "seldia.openPreview",
         "key": "ctrl+k v",
-        "when": "editorLangId == seldia || editorLangId == markdown"
+        "when": "editorLangId == seldia"
       },
       {
         "command": "seldia.insertDiagram",
@@ -389,12 +406,7 @@
         "seldia.markdown.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Enable SelDiA diagram detection in Markdown files"
-        },
-        "seldia.markdown.autoPreview": {
-          "type": "boolean",
-          "default": true,
-          "description": "Automatically open the Markdown preview when a Markdown file with SelDiA blocks is opened"
+          "description": "Enable SelDiA diagram detection and rendering in Markdown files. When off, ```seldia / ```mermaid / ```plantuml fences render as plain code blocks in the Markdown preview and decorations disappear."
         },
         "seldia.markdown.toc.enabled": {
           "type": "boolean",
@@ -424,22 +436,13 @@
         "seldia.interactive.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Enable interactive editing (drag, double-click to edit) in the interactive editor for .sld files. Diagrams embedded in Markdown are always laid out automatically and previewed read-only."
+          "description": "Enable interactive editing (drag, double-click to edit) in the interactive editor for .sld files. When off, visual edit gestures in the diagram panel are ignored; the panel is view-only. Diagrams embedded in Markdown are always laid out automatically and previewed read-only."
         },
         "seldia.interactive.undoStackSize": {
           "type": "number",
           "default": 50,
+          "minimum": 1,
           "description": "Maximum number of undo steps for visual edits"
-        },
-        "seldia.export.defaultFormat": {
-          "type": "string",
-          "default": "svg",
-          "enum": [
-            "svg",
-            "png",
-            "pdf"
-          ],
-          "description": "Default export format"
         },
         "seldia.layout.engine": {
           "type": "string",

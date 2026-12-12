@@ -4,12 +4,12 @@
 
 import { LitElement, html, css } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
-import { customElement, property } from 'lit/decorators.js';
+import { customElement, property, state } from 'lit/decorators.js';
 import { createEngine } from '@seldia/core';
 import type { CoreEngine } from '@seldia/core';
 
 function escapeHtml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 // ── <seldia-viewer> ──────────────────────────────────────────────────────────
@@ -25,33 +25,55 @@ export class SelDiAViewer extends LitElement {
   @property({ type: String }) src = '';
   @property({ type: String }) dsl = '';
   @property({ type: String }) theme = 'sketchy-light';
+  // Reserved for future zoom/pan/selection support; currently has no effect.
   @property({ type: Boolean }) interactive = false;
 
-  private engine: CoreEngine = createEngine();
-  private svgContent = '';
+  // Built lazily from this.theme (see ensureEngine) so the documented theme
+  // attribute/property is honoured, and recreated when the theme changes.
+  private engine: CoreEngine | null = null;
+  @state() private svgContent = '';
+  // Increments per compile; results from an older generation are discarded so
+  // overlapping async compiles cannot let a stale render win.
+  private compileGen = 0;
 
   async updated(changed: Map<string, unknown>) {
+    if (changed.has('theme')) this.engine = null; // recreate with the new theme
     if (changed.has('dsl') || changed.has('theme') || changed.has('src')) {
       await this.compile();
     }
   }
 
+  private ensureEngine(): CoreEngine {
+    if (!this.engine) {
+      this.engine = createEngine({ config: { defaultTheme: this.theme, render: { theme: this.theme } } });
+    }
+    return this.engine;
+  }
+
   private async compile() {
+    const gen = ++this.compileGen;
     let source = this.dsl;
     if (this.src && !source) {
       try {
         const resp = await fetch(this.src);
+        if (!resp.ok) {
+          if (gen === this.compileGen) {
+            this.svgContent = `<div class="error">Failed to load ${escapeHtml(this.src)}: HTTP ${resp.status}</div>`;
+          }
+          return;
+        }
         source = await resp.text();
       } catch {
-        this.svgContent = `<div class="error">Failed to load: ${escapeHtml(this.src)}</div>`;
-        this.requestUpdate();
+        if (gen === this.compileGen) {
+          this.svgContent = `<div class="error">Failed to load: ${escapeHtml(this.src)}</div>`;
+        }
         return;
       }
     }
-    if (!source) { this.svgContent = ''; this.requestUpdate(); return; }
-    const result = await this.engine.compile(source, this.src || undefined);
+    if (!source) { this.svgContent = ''; return; }
+    const result = await this.ensureEngine().compile(source, this.src || undefined);
+    if (gen !== this.compileGen) return; // a newer compile superseded this one
     this.svgContent = result.ok ? result.value.svg : `<div class="error">Compile error</div>`;
-    this.requestUpdate();
   }
 
   render() {
@@ -77,15 +99,29 @@ export class SelDiAEditor extends LitElement {
   @property({ type: String }) value = '';
   @property({ type: Boolean }) readonly = false;
 
-  private engine: CoreEngine = createEngine();
-  private outputSvg = '';
+  // Built lazily from this.theme (see ensureEngine) so the documented theme
+  // attribute/property is honoured, and recreated when the theme changes.
+  private engine: CoreEngine | null = null;
+  @state() private outputSvg = '';
+  @state() private statusMessage = '';
+
+  protected updated(changed: Map<string, unknown>) {
+    if (changed.has('theme')) this.engine = null; // recreate with the new theme
+  }
+
+  private ensureEngine(): CoreEngine {
+    if (!this.engine) {
+      this.engine = createEngine({ config: { defaultTheme: this.theme, render: { theme: this.theme } } });
+    }
+    return this.engine;
+  }
 
   render() {
     return html`
       <div class="toolbar">
         <button @click=${this.compile}>▶ Compile</button>
         <button @click=${this.copy}>📋 Copy SVG</button>
-        <span class="status">${this.outputSvg ? '✅ Rendered' : '⚪ Ready'}</span>
+        <span class="status">${this.statusMessage || (this.outputSvg ? '✅ Rendered' : '⚪ Ready')}</span>
       </div>
       <textarea .value=${this.value} @input=${this.onInput} ?readonly=${this.readonly} placeholder="diagram ${this.diagram} &quot;Title&quot; { ... }"></textarea>
       ${this.outputSvg ? html`<div style="padding:12px;border:1px solid #e2e8f0;border-radius:8px;margin-top:8px">${unsafeHTML(this.outputSvg)}</div>` : ''}
@@ -94,19 +130,27 @@ export class SelDiAEditor extends LitElement {
 
   private onInput(e: Event) {
     this.value = (e.target as HTMLTextAreaElement).value;
-    this.dispatchEvent(new CustomEvent('change', { detail: { value: this.value } }));
+    const detail = { value: this.value };
+    // bubbles/composed so listeners outside the shadow root (on the element or
+    // its ancestors) receive it; seldia-change is a namespaced alias.
+    this.dispatchEvent(new CustomEvent('change', { detail, bubbles: true, composed: true }));
+    this.dispatchEvent(new CustomEvent('seldia-change', { detail, bubbles: true, composed: true }));
   }
 
   private async compile() {
     if (!this.value) return;
-    const result = await this.engine.compile(this.value);
+    this.statusMessage = '';
+    const result = await this.ensureEngine().compile(this.value);
     this.outputSvg = result.ok ? result.value.svg : `<div style="color:#e53e3e;padding:12px;background:#fff5f5;border-radius:8px">❌ ${escapeHtml((result.errors || []).map((e: any) => e.message).join(', '))}</div>`;
-    this.requestUpdate();
   }
 
   private async copy() {
-    if (this.outputSvg) {
+    if (!this.outputSvg) return;
+    try {
       await navigator.clipboard.writeText(this.outputSvg);
+      this.statusMessage = '📋 Copied';
+    } catch {
+      this.statusMessage = '⚠️ Copy failed';
     }
   }
 }
@@ -125,9 +169,29 @@ export class SelDiALive extends LitElement {
   `;
 
   @property({ type: String }) theme = 'sketchy-light';
-  private engine: CoreEngine = createEngine();
-  private dsl = '';
-  private svgOut = '';
+  // Built lazily from this.theme (see ensureEngine) so the documented theme
+  // attribute/property is honoured, and recreated when the theme changes.
+  private engine: CoreEngine | null = null;
+  @state() private dsl = '';
+  @state() private svgOut = '';
+  private compileGen = 0;
+  private debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+  protected updated(changed: Map<string, unknown>) {
+    if (changed.has('theme')) this.engine = null; // recreate with the new theme
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    if (this.debounceTimer !== null) clearTimeout(this.debounceTimer);
+  }
+
+  private ensureEngine(): CoreEngine {
+    if (!this.engine) {
+      this.engine = createEngine({ config: { defaultTheme: this.theme, render: { theme: this.theme } } });
+    }
+    return this.engine;
+  }
 
   render() {
     return html`
@@ -142,12 +206,23 @@ export class SelDiALive extends LitElement {
     `;
   }
 
-  private async onInput(e: Event) {
+  private onInput(e: Event) {
     this.dsl = (e.target as HTMLTextAreaElement).value;
-    if (!this.dsl) { this.svgOut = ''; this.requestUpdate(); return; }
-    const result = await this.engine.compile(this.dsl);
+    // Debounce so a burst of keystrokes triggers one compile, not one per key.
+    if (this.debounceTimer !== null) clearTimeout(this.debounceTimer);
+    if (!this.dsl) { this.svgOut = ''; return; }
+    this.debounceTimer = setTimeout(() => {
+      this.debounceTimer = null;
+      void this.compile();
+    }, 200);
+  }
+
+  private async compile() {
+    if (!this.dsl) { this.svgOut = ''; return; }
+    const gen = ++this.compileGen;
+    const result = await this.ensureEngine().compile(this.dsl);
+    if (gen !== this.compileGen) return; // a newer compile superseded this one
     this.svgOut = result.ok ? result.value.svg : `<div style="color:#e53e3e">${escapeHtml((result.errors || []).map((err: any) => err.message).join('; '))}</div>`;
-    this.requestUpdate();
   }
 }
 

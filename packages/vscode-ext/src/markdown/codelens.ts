@@ -12,7 +12,16 @@ import { isMermaidExportable, isPlantUmlExportable } from '@seldia/core';
 import type { CoreEngine } from '@seldia/core';
 
 export class SelDiACodeLensProvider implements vscode.CodeLensProvider {
-  private blocks: SelDiABlock[] = [];
+  /** Detected blocks per document uri. Updated from the active-editor
+   *  detector; provideCodeLenses reads the entry for its own document. */
+  private blocksByUri = new Map<string, SelDiABlock[]>();
+  /** realTypeOf results keyed by block source — the parse-analyze-transform
+   *  pipeline it wraps is expensive, and provideCodeLenses runs on every lens
+   *  recompute. Same source text always yields the same type. */
+  private realTypeCache = new Map<string, string | undefined>();
+  /** Upper bound on the source-keyed cache; block sources churn with every
+   *  keystroke, so stale entries are simply dropped rather than tracked. */
+  private static readonly REAL_TYPE_CACHE_LIMIT = 1000;
   private _onDidChangeCodeLenses = new vscode.EventEmitter<void>();
   readonly onDidChangeCodeLenses = this._onDidChangeCodeLenses.event;
 
@@ -20,31 +29,44 @@ export class SelDiACodeLensProvider implements vscode.CodeLensProvider {
 
   /** The real diagram type, from a parse — `block.diagramType` is only the
    *  fence-tag hint (defaults to 'flowchart' for a plain ```seldia fence
-   *  regardless of what the DSL body actually declares, e.g. `fp "..." {}`
+   *  regardless of what the DSL body actually declares, e.g. `fp "..."`
    *  for a floorplan), so it can't be trusted to gate format-specific export
    *  lenses. `undefined` on any parse failure — callers then show the lens,
    *  since "can't tell" must not read as "definitely can't export". */
   private realTypeOf(source: string): any {
+    if (this.realTypeCache.has(source)) return this.realTypeCache.get(source);
     const r1 = this.engine.parse(source);
     const r2 = r1.ok ? this.engine.analyze(r1.value) : r1;
     const r3 = r2.ok ? this.engine.transform(r2.value) : r2;
-    return r3.ok ? r3.value.type : undefined;
+    const realType = r3.ok ? r3.value.type : undefined;
+    if (this.realTypeCache.size >= SelDiACodeLensProvider.REAL_TYPE_CACHE_LIMIT) {
+      this.realTypeCache.clear();
+    }
+    this.realTypeCache.set(source, realType);
+    return realType;
   }
 
   /**
-   * Update the block list and fire change event.
+   * Update the block list and fire change event. Blocks are keyed by document
+   * uri; without a uri they target the active markdown editor, as before.
    */
-  updateBlocks(blocks: SelDiABlock[]): void {
-    this.blocks = blocks;
+  updateBlocks(blocks: SelDiABlock[], uri?: vscode.Uri | string): void {
+    const key = uri?.toString() ?? vscode.window.activeTextEditor?.document.uri.toString() ?? '';
+    this.blocksByUri.set(key, blocks);
     this._onDidChangeCodeLenses.fire();
   }
 
   provideCodeLenses(document: vscode.TextDocument, token: vscode.CancellationToken): vscode.CodeLens[] {
+    if (token.isCancellationRequested) return [];
+
     if (!document.fileName.endsWith('.md') && !document.fileName.endsWith('.mdx') && !document.fileName.endsWith('.rst')) {
       return [];
     }
 
     const lenses: vscode.CodeLens[] = [];
+    // Legacy fallback: blocks pushed while no editor was active were stored
+    // globally; keep them visible rather than silently dropping the lenses.
+    const blocks = this.blocksByUri.get(document.uri.toString()) ?? this.blocksByUri.get('') ?? [];
 
     // A document-level lens for Marp decks (```marp: true``` front-matter):
     // the built-in linear Markdown preview can't paginate slides, so this is
@@ -64,7 +86,11 @@ export class SelDiACodeLensProvider implements vscode.CodeLensProvider {
       }));
     }
 
-    for (const block of this.blocks) {
+    for (const block of blocks) {
+      // The block list can be long and realTypeOf runs the engine pipeline —
+      // bail out instead of burning cycles on a request nobody will read.
+      if (token.isCancellationRequested) return [];
+
       // "View Diagram" lens at the opening fence line
       const startLine = new vscode.Position(block.startLine, 0);
       const startRange = new vscode.Range(startLine, startLine);
@@ -159,5 +185,7 @@ export class SelDiACodeLensProvider implements vscode.CodeLensProvider {
 
   dispose(): void {
     this._onDidChangeCodeLenses.dispose();
+    this.blocksByUri.clear();
+    this.realTypeCache.clear();
   }
 }

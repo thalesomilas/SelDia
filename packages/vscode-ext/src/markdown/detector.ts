@@ -40,15 +40,21 @@ export interface SelDiABlock {
 
 export type BlockDetectionListener = (blocks: SelDiABlock[]) => void;
 
+export type DetectorDisposeListener = (document: vscode.TextDocument) => void;
+
 export class BlockDetector {
   private static readonly FENCE_PATTERN = /^```(\w*)$/;
-  private static readonly SELDIA_PATTERN = /^```(seldia|seldia-(\w+))$/;
+  // Leading indentation and 3+ backticks/tildes, with a closing fence of at
+  // least as many of the same characters — aligned with findSelDiABlocks in
+  // edit/blocks.ts, so both scanners agree on what a seldia fence is.
+  private static readonly SELDIA_PATTERN = /^(\s*)(`{3,}|~{3,})\s*(seldia(?:-([\w-]+))?)\s*$/;
   private static readonly COMMENT_HINT = /^\/\/\s*seldia\s+(\S+)/;
   private static readonly CLOSE_FENCE = /^```$/;
 
   private document: vscode.TextDocument;
   private blocks: SelDiABlock[] = [];
   private listeners: BlockDetectionListener[] = [];
+  private disposeListeners: DetectorDisposeListener[] = [];
   private changeDisposable: vscode.Disposable | null = null;
   private debounceTimer: any = null;
 
@@ -98,6 +104,16 @@ export class BlockDetector {
   }
 
   /**
+   * Listen for detector disposal. Invoked with the detector's document from
+   * dispose() — the owner uses it to clear the editor's SelDiA decorations
+   * (SelDiADecorator.clearDecorations), which live on a decoration type the
+   * detector itself knows nothing about.
+   */
+  onDispose(listener: DetectorDisposeListener): void {
+    this.disposeListeners.push(listener);
+  }
+
+  /**
    * Get the currently detected blocks.
    */
   getBlocks(): SelDiABlock[] {
@@ -144,16 +160,21 @@ export class BlockDetector {
     while (i < lines.length) {
       const line = lines[i];
 
-      // Check for ```seldia fence
+      // Check for a seldia fence (```seldia / ~~~seldia, optionally indented)
       const seldiaMatch = line.match(BlockDetector.SELDIA_PATTERN);
       if (seldiaMatch) {
-        const diagramType = seldiaMatch[2] || 'flowchart'; // seldia-flowchart → flowchart, plain seldia → default to flowchart
+        const diagramType = seldiaMatch[4] || 'flowchart'; // seldia-flowchart → flowchart, plain seldia → default to flowchart
+        const fenceChars = seldiaMatch[2];
+        // Matching closing fence: same character run, at least as long as the
+        // opener (so ```` closes ```), optionally indented — as in
+        // findSelDiABlocks.
+        const closeRe = new RegExp('^\\s*' + fenceChars[0] + '{' + fenceChars.length + ',}\\s*$');
         const startLine = i;
         const sourceLines: string[] = [];
         i++;
 
         // Collect lines until closing fence
-        while (i < lines.length && !BlockDetector.CLOSE_FENCE.test(lines[i])) {
+        while (i < lines.length && !closeRe.test(lines[i])) {
           sourceLines.push(lines[i]);
           i++;
         }
@@ -261,5 +282,9 @@ export class BlockDetector {
     this.stop();
     this.listeners = [];
     this.blocks = [];
+    for (const listener of this.disposeListeners) {
+      listener(this.document);
+    }
+    this.disposeListeners = [];
   }
 }

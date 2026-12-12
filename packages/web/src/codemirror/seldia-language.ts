@@ -13,7 +13,7 @@
 //
 // With keywords: diagram, as, style, theme, direction, LR, TB, BT, RL
 // Node shapes: (), [], {}, <>, (()), ([]), [()]
-// Edge types: -->, ===>, -.-, <->, ~~> (animated)
+// Edge types: <--> <-- <-> --> -> --- -- ..> ==> ~~> (see parser.ts readArrow)
 // Themes: sketchy-light, sketchy-dark, blueprint, monochrome, clean
 // -----------------------------------------------------------------------------
 
@@ -98,32 +98,36 @@ const seldiaLanguageStream: StreamParser<SelDiAState> = {
       return 'number';
     }
 
-    // ── Edge operators (must come before single chars) ─────────────────────
-    if (stream.match(/^={3,5}=>/)) {
+    // ── Edge operators (must come before single chars; matches the exact
+    // arrow set accepted by the parser's readArrow) ─────────────────────────
+    if (stream.match(/^<-->/)) {
       return 'operator';
     }
-    if (stream.match(/^={3,5}=>/)) {
-      return 'operator';
-    }
-    if (stream.match(/^~{2,5}>/)) {
-      return 'operator';
-    }
-    if (stream.match(/^-{2,5}-?>/)) {
-      return 'operator';
-    }
-    if (stream.match(/^-\.-?>/)) {
-      return 'operator';
-    }
-    if (stream.match(/^<-{2,5}-?/)) {
-      return 'operator';
-    }
-    if (stream.match(/^<={2,5}-?/)) {
+    if (stream.match(/^<--/)) {
       return 'operator';
     }
     if (stream.match(/^<->/)) {
       return 'operator';
     }
-    if (stream.match(/^\.-\./)) {
+    if (stream.match(/^-->/)) {
+      return 'operator';
+    }
+    if (stream.match(/^->/)) {
+      return 'operator';
+    }
+    if (stream.match(/^---/)) {
+      return 'operator';
+    }
+    if (stream.match(/^--/)) {
+      return 'operator';
+    }
+    if (stream.match(/^\.\.>/)) {
+      return 'operator';
+    }
+    if (stream.match(/^==>/)) {
+      return 'operator';
+    }
+    if (stream.match(/^~~>/)) {
       return 'operator';
     }
 
@@ -185,14 +189,6 @@ const seldiaLanguageStream: StreamParser<SelDiAState> = {
     }
     if (stream.match(/^,/)) {
       return 'punctuation';
-    }
-
-    // ── Arrow (-> => ->) ──────────────────────────────────────────────────
-    if (stream.match(/^->/)) {
-      return 'operator';
-    }
-    if (stream.match(/^=>/)) {
-      return 'operator';
     }
 
     // ── Anything else — consume one char and return ───────────────────────

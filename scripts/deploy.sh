@@ -106,10 +106,13 @@ fi
 # ── Run tests ─────────────────────────────────────────────────
 echo "🧪 Running tests..."
 if [ "$DRY_RUN" = false ]; then
-  npx vitest run 2>/dev/null || echo "   ⚠️  Some tests failed, continuing..."
+  # Failing tests abort the deploy (set -e): a release that ships broken code
+  # is worse than no release. Run the real test pipeline, not raw vitest, so
+  # workspace-level test wiring decides what runs.
+  npm test
   echo "   ✅ Tests complete"
 else
-  echo "   [DRY RUN] Would run: npx vitest run"
+  echo "   [DRY RUN] Would run: npm test"
 fi
 
 # ── Publish to npm ───────────────────────────────────────────
@@ -120,9 +123,9 @@ publish_to_npm() {
   if [ "$DRY_RUN" = false ]; then
     echo "   📦 Publishing $pkg_name..."
     cd "$ROOT_DIR/$pkg_dir"
-    npm publish --tag "$NPM_TAG" --access public 2>/dev/null || {
-      echo "   ⚠️  Failed to publish $pkg_name (may already exist)"
-    }
+    # Failures abort (set -e) and the error is visible — a silently skipped
+    # publish previously let a deploy "complete" having published nothing.
+    npm publish --tag "$NPM_TAG" --access public
     cd "$ROOT_DIR"
   else
     echo "   [DRY RUN] cd $pkg_dir && npm publish --tag $NPM_TAG --access public"
@@ -135,8 +138,6 @@ if [ "$TARGET" = "all" ] || [ "$TARGET" = "npm" ]; then
 
   PUBLIC_PACKAGES=(
     "packages/core:@seldia/core"
-    "packages/layout:@seldia/layout"
-    "packages/render:@seldia/render"
     "packages/interaction:@seldia/interaction"
     "packages/cli:@seldia/cli"
     "packages/web:@seldia/web"

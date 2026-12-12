@@ -58,6 +58,11 @@ export class SelDiADecorator {
     for (const block of blocks) {
       const result = await this.engine.compile(block.source);
 
+      // compile() awaited — the user may have switched editors in the
+      // meantime. Painting the (now stale) results onto an editor that is no
+      // longer active would flash wrong decorations, so stop here instead.
+      if (vscode.window.activeTextEditor !== editor) return;
+
       // ── Build the rendered SVG (or error message) ────────────────────
       let svgContent: string;
       let statusIcon: string;
@@ -146,6 +151,8 @@ export class SelDiADecorator {
       });
     }
 
+    // The last compile() in the loop also awaited — re-check before painting.
+    if (vscode.window.activeTextEditor !== editor) return;
     editor.setDecorations(this.decorationType, options);
     this.decorationMap.set(editor.document.uri.toString(), options);
   }

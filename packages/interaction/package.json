@@ -1,7 +1,7 @@
 {
   "name": "@seldia/interaction",
   "version": "1.81.0",
-  "description": "SelDiA interaction: zoom/pan, drag-drop, selection, collapse/expand, tooltips, ARIA, source maps, undo/redo",
+  "description": "SelDiA interaction: type-only vocabulary for visual editing (EditMode, VisualEditState, DslPatch, UndoRedoManager) and DSL source maps (SyncController); reference implementation in seldia-vscode",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

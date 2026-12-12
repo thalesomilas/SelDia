@@ -4,16 +4,22 @@
 // =============================================================================
 
 import { Command } from 'commander';
+import { createRequire } from 'module';
 import { createEngine, importMermaid, importPlantUml, importCircuit, exportMermaid, fenceToSource, extractDiagramFences, exportPlantUml, exportBpmn, exportSqlDdl, diffDiagrams, checkDiagramQuality } from '@seldia/core';
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs';
 import { resolve, extname, dirname, basename, join, relative as pathRelative } from 'path';
 import { scanRepo } from './scan.js';
 
+// Single source of truth for the version: package.json. dist/index.js sits one
+// level below the package root, so the manifest is always at ../package.json.
+const require = createRequire(import.meta.url);
+const { version: VERSION } = require('../package.json') as { version: string };
+
 // ── Banner ────────────────────────────────────────────────────────────────────
 function printBanner(): void {
   const banner = `
 \x1b[38;5;99m     ┌─────────────────────────────┐
-     │   SelDiA v1.0.0              │
+     │   SelDiA v${VERSION}              │
      │   Diagram-as-Code w/ Rough.js │
      └─────────────────────────────┘\x1b[0m
   `;
@@ -29,13 +35,13 @@ const program = new Command();
 program
   .name('seldia')
   .description('Self-Diagramming Architecture — Diagram-as-Code with Rough.js')
-  .version('1.0.0')
+  .version(VERSION)
   .hook('preAction', printBanner);
 
 // ── compile ──────────────────────────────────────────────────────────────────
 program
   .command('compile')
-  .description('Compile a .sld file to SVG/PNG/PDF/HTML')
+  .description('Compile a .sld file to SVG')
   .argument('<input>', 'Path to .sld file or directory')
   .option('-o, --output <path>', 'Output path')
   .option('--theme <name>', 'Theme name', 'sketchy-light')
@@ -53,6 +59,7 @@ program
       const outDir = resolve(process.cwd(), options.output || dir);
       if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
 
+      let failed = 0;
       for (const file of files) {
         const source = readFileSync(resolve(dir, file), 'utf-8');
         const result = await engine.compile(source, file);
@@ -62,8 +69,11 @@ program
           console.log(`✅ ${file} → ${basename(outFile)}`);
         } else {
           console.error(`❌ ${file}:`, result.errors.map(e => e.message).join(', '));
+          failed++;
         }
       }
+      // Same CI convention as `render`: non-zero exit when any file fails.
+      if (failed > 0) process.exitCode = 1;
       return;
     }
 
@@ -83,6 +93,10 @@ program
     const elapsed = Date.now() - start;
 
     if (result.ok) {
+      // -o may point into a directory that does not exist yet; create it
+      // instead of crashing with a raw ENOENT from writeFileSync.
+      const outDir = dirname(outPath);
+      if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
       writeFileSync(outPath, result.value.svg);
       console.log(`✅ Compiled in ${elapsed}ms`);
       console.log(`   Output: ${outPath}`);
@@ -149,6 +163,8 @@ function registerImportRenderCommand(
       const outPath = options.output
         ? resolve(process.cwd(), options.output)
         : resolve(dirname(inPath), basename(inPath, extname(inPath)) + '.svg');
+      const outDir = dirname(outPath);
+      if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
       writeFileSync(outPath, result.value.svg);
       console.log(`✅ Rendered ${ir.type} from ${formatLabel}`);
       console.log(`   Output: ${outPath}`);
@@ -244,7 +260,7 @@ program
     const exporter = EXPORTERS[options.to];
     if (!exporter) {
       console.error(`❌ Unsupported export target: ${options.to}`);
-      console.error('   Supported targets: mermaid, plantuml, bpmn, sql-ddl');
+      console.error('   Supported targets: mermaid, plantuml (alias: puml), bpmn, sql-ddl');
       process.exit(1);
     }
 
@@ -278,6 +294,8 @@ program
 
     if (options.output) {
       const outPath = resolve(process.cwd(), options.output);
+      const outDir = dirname(outPath);
+      if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
       writeFileSync(outPath, output);
       console.log(`✅ Exported to ${options.to}`);
       console.log(`   Output: ${outPath}`);
@@ -367,6 +385,8 @@ program
       for (const err of errors) {
         console.error(`   [${err.severity}] Line ${err.source.startLine}:${err.source.startColumn} — ${err.message}`);
       }
+      // Errors fail (CI gate); warnings/info/hints only report.
+      if (errors.some(e => e.severity === 'error')) process.exitCode = 1;
     }
   });
 
@@ -383,7 +403,7 @@ program
   .description('Readability report for a .sld/.seldia file or the diagram fences of a .md file')
   .argument('<file>', 'Path to .sld, .seldia or .md file')
   .option('--json', 'Machine-readable output')
-  .option('--max <n>', 'Exit 1 if any diagram has more than n problems (or cannot be measured)', parseFloat)
+  .option('--max <n>', 'Exit 1 if any diagram has more than n problems (or cannot be measured)')
   .action(async (file, options) => {
     const inPath = resolve(process.cwd(), file);
     if (!existsSync(inPath)) { console.error(`❌ File not found: ${inPath}`); process.exit(1); }
@@ -398,11 +418,23 @@ program
     const rows = [];
     for (const f of fences) rows.push({ index: f.index, lang: f.lang, ...(await checkDiagram(engine, f.lang, f.code)) });
 
-    const failing = options.max !== undefined && rows.some((r) => r.error !== undefined || r.total > options.max);
+    // Parse --max ourselves instead of letting commander's parseFloat coerce:
+    // a non-numeric value (e.g. `--max abc`) would become NaN and silently
+    // disable the gate, so it must be a hard error instead.
+    let max: number | undefined;
+    if (options.max !== undefined) {
+      max = Number(options.max);
+      if (Number.isNaN(max)) {
+        console.error(`❌ Invalid --max value: "${options.max}" (expected a number)`);
+        process.exit(1);
+      }
+    }
+
+    const failing = max !== undefined && rows.some((r) => r.error !== undefined || r.total > max);
     if (failing) process.exitCode = 1;
 
     if (options.json) {
-      console.log(JSON.stringify({ file, max: options.max ?? null, failing, diagrams: rows }, null, 2));
+      console.log(JSON.stringify({ file, max: max ?? null, failing, diagrams: rows }, null, 2));
       return;
     }
     for (const r of rows) {
@@ -420,24 +452,35 @@ program
   .option('-t, --title <title>', 'Diagram title')
   .option('-o, --output <path>', 'Output file path')
   .action((type, options) => {
+    const engine = createEngine();
+    const supported = engine.getSupportedDiagramTypes();
+    if (!supported.includes(type)) {
+      console.error(`❌ Unknown diagram type: "${type}"`);
+      console.error(`   Supported types: ${supported.join(', ')}`);
+      process.exit(1);
+    }
+
     const title = options.title || `My ${type.charAt(0).toUpperCase() + type.slice(1)}`;
+    // The title is interpolated into a double-quoted DSL string: escape
+    // backslashes first, then quotes, so the generated file always parses.
+    const safeTitle = title.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     const outPath = options.output
       ? resolve(process.cwd(), options.output)
       : resolve(process.cwd(), `diagram.${type}.sld`);
 
     const templates: Record<string, string> = {
-      flowchart: `diagram flowchart "${title}" {\n    start: (Start)\n    process: [Process]\n    decision: {Decision?}\n    end: (End)\n\n    start --> process\n    process --> decision\n    decision -->|"yes"| end\n    decision -->|"no"| process\n}\n`,
-      sequence: `diagram sequence "${title}" {\n    participant user: "User"\n    participant system: "System"\n\n    user -> system: "Request"\n    system --> user: "Response"\n}\n`,
-      class: `diagram class "${title}" {\n    class MyClass {\n        +attribute: string\n        +method(): void\n    }\n}\n`,
-      'c4-context': `diagram c4 context "${title}" {\n    person user: "User"\n    system mySystem: "My System"\n    system_Ext external: "External System"\n\n    user --> mySystem: "Uses"\n    mySystem --> external: "Integrates"\n}\n`,
-      state: `diagram state "${title}" {\n    [*] --> Idle\n    Idle --> Active: "start"\n    Active --> Idle: "stop"\n    Active --> [*]\n}\n`,
-      er: `diagram er "${title}" {\n    entity Entity1 {\n        +id: int PK\n        +name: varchar\n    }\n}\n`,
-      bpmn: `diagram bpmn "${title}" {\n    startEvent start: "Start"\n    task task1: "Task"\n    endEvent end: "End"\n\n    start --> task1 --> end\n}\n`,
-      gantt: `diagram gantt "${title}" {\n    section "Section 1" {\n        task t1: "Task 1" 2026-01-01 to 2026-01-07\n    }\n}\n`,
-      mindmap: `diagram mindmap "${title}" {\n    root "Central Topic"\n        branch "Topic 1"\n            leaf "Subtopic 1"\n}\n`,
+      flowchart: `diagram flowchart "${safeTitle}" {\n    start: (Start)\n    process: [Process]\n    decision: {Decision?}\n    end: (End)\n\n    start --> process\n    process --> decision\n    decision -->|"yes"| end\n    decision -->|"no"| process\n}\n`,
+      sequence: `diagram sequence "${safeTitle}" {\n    participant user: "User"\n    participant system: "System"\n\n    user -> system: "Request"\n    system --> user: "Response"\n}\n`,
+      class: `diagram class "${safeTitle}" {\n    class MyClass {\n        +attribute: string\n        +method(): void\n    }\n}\n`,
+      'c4-context': `diagram c4 context "${safeTitle}" {\n    person user: "User"\n    system mySystem: "My System"\n    system_Ext external: "External System"\n\n    user --> mySystem: "Uses"\n    mySystem --> external: "Integrates"\n}\n`,
+      state: `diagram state "${safeTitle}" {\n    [*] --> Idle\n    Idle --> Active: "start"\n    Active --> Idle: "stop"\n    Active --> [*]\n}\n`,
+      er: `diagram er "${safeTitle}" {\n    entity Entity1 {\n        +id: int PK\n        +name: varchar\n    }\n}\n`,
+      bpmn: `diagram bpmn "${safeTitle}" {\n    startEvent start: "Start"\n    task task1: "Task"\n    endEvent end: "End"\n\n    start --> task1 --> end\n}\n`,
+      gantt: `diagram gantt "${safeTitle}" {\n    section "Section 1" {\n        task t1: "Task 1" 2026-01-01 to 2026-01-07\n    }\n}\n`,
+      mindmap: `diagram mindmap "${safeTitle}" {\n    root "Central Topic"\n        branch "Topic 1"\n            leaf "Subtopic 1"\n}\n`,
     };
 
-    const content = templates[type] || `diagram ${type} "${title}" {\n    // Add your diagram elements here\n}\n`;
+    const content = templates[type] || `diagram ${type} "${safeTitle}" {\n    // Add your diagram elements here\n}\n`;
     const dir = dirname(outPath);
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
     writeFileSync(outPath, content);
@@ -512,7 +555,8 @@ program
         console.log(`   Palette:`);
         for (const [k, v] of Object.entries(theme.palette)) console.log(`     ${k}: ${v}`);
       } else {
-        console.log(`❌ Theme not found: ${name}`);
+        console.error(`❌ Theme not found: ${name}`);
+        process.exit(1);
       }
     } else {
       const themes = engine.listThemes();
@@ -533,17 +577,13 @@ program
   .option('--toc', 'Generate table of contents')
   .option('--scale <n>', 'Scale factor', parseFloat, 1)
   .action(async (file, options) => {
-    console.log('📄 MD to PDF export');
-    console.log('   Note: Requires puppeteer. Install with: npm install puppeteer');
-    console.log(`   Input: ${file}`);
-    console.log(`   Theme: ${options.theme}`);
-    console.log(`   Format: ${options.format}${options.landscape ? ' (landscape)' : ''}`);
-    // Note: Full implementation requires puppeteer which may not be installed
-    // This provides the framework — users call with puppeteer available
-    const inPath = resolve(process.cwd(), file);
-    if (!existsSync(inPath)) { console.error(`❌ File not found: ${inPath}`); process.exit(1); }
-    console.log('   ✅ Pipeline configured. Run with puppeteer installed for PDF generation.');
-    console.log('   Use: npx puppeteer browsers install chrome');
+    console.error('📄 MD to PDF export');
+    console.error(`   Input: ${file}`);
+    console.error(`   Theme: ${options.theme}`);
+    console.error(`   Format: ${options.format}${options.landscape ? ' (landscape)' : ''}`);
+    console.error('❌ md2pdf is not implemented yet: PDF generation needs a headless-browser step that this CLI does not ship.');
+    console.error('   As a workaround, render diagrams with `seldia render` and convert the Markdown + SVGs to PDF with your tool of choice (e.g. md-to-pdf).');
+    process.exit(1);
   });
 
 program.parse(process.argv);

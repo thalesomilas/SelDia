@@ -104,13 +104,15 @@ const r5 = await engine.compile(state);
 assert(r5.ok, 'State compiles without errors');
 
 // BPMN
+// BPMN nodes use shape syntax per resources/templates/bpmn.sld:
+// (event) [task] {gateway} — kinds are inferred from the shapes.
 const bpmn = `diagram bpmn "Order Process" {
-    startEvent start: "Start"
-    task check: "Check Inventory"
-    gateway decision: "In Stock?"
-    task ship: "Ship Order"
-    task reject: "Reject Order"
-    endEvent end: "End"
+    start: (Start)
+    check: [Check Inventory]
+    decision: {In Stock?}
+    ship: [Ship Order]
+    reject: [Reject Order]
+    end: (End)
     start --> check --> decision
     decision -->|"Yes"| ship
     decision -->|"No"| reject
@@ -184,7 +186,12 @@ for (const themeId of themes) {
   });
   const r = await themedEngine.compile(flowchart);
   assert(r.ok, `Theme "${themeId}" works without errors`);
-  assert(r.value.svg.includes('<svg'), `Theme "${themeId}" produces SVG`);
+  if (r.ok) {
+    assert(r.value.svg.includes('<svg'), `Theme "${themeId}" produces SVG`);
+  } else {
+    // Surface the actual failure instead of crashing on r.value below.
+    console.error(`    ${r.errors.map((e) => e.message).join('; ')}`);
+  }
 }
 
 // ---------------------------------------------------------------------------

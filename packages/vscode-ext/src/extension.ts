@@ -5,7 +5,6 @@
 import * as vscode from 'vscode';
 import { createEngine, exportMermaid, isMermaidExportable, exportPlantUml, isPlantUmlExportable, exportTableGfm } from '@seldia/core';
 import type { CoreEngine } from '@seldia/core';
-import { writeFileSync } from 'fs';
 import { BlockDetector } from './markdown/detector.js';
 import { SelDiADecorator } from './markdown/decorator.js';
 import { SelDiACodeLensProvider } from './markdown/codelens.js';
@@ -29,8 +28,6 @@ let engine: CoreEngine;
 export function activate(context: vscode.ExtensionContext) {
   const layoutEngine = vscode.workspace.getConfiguration('seldia').get<'dagre' | 'elk'>('layout.engine', 'dagre');
   engine = createEngine({ config: { defaultLayoutEngine: layoutEngine } });
-
-  console.log('SelDiA extension activated');
 
   // ── Language Server (LSP for .sld files) ─────────────────────────────────
   registerLanguageServer(context, engine);
@@ -59,43 +56,59 @@ export function activate(context: vscode.ExtensionContext) {
     )
   );
 
-  // Watch active editor for markdown files
-  context.subscriptions.push(
-    vscode.window.onDidChangeActiveTextEditor(async (editor) => {
-      // Clean up previous detector
-      if (activeDetector) {
-        activeDetector.dispose();
-        activeDetector = null;
-      }
+  // One watcher body for both the event path and the activation-time sweep,
+  // so the two cannot drift. Switching away from a Markdown editor disposes
+  // its detector AND clears its decorations — previously the stale fence
+  // highlights stayed on screen for the rest of the session.
+  const watchActiveMarkdown = (editor: vscode.TextEditor | undefined) => {
+    if (activeDetector) {
+      activeDetector.dispose();
+      activeDetector = null;
+    }
+    if (!editor) return;
+    if (!editor.document.fileName.match(/\.(md|mdx|rst)$/)) return;
+    if (!vscode.workspace.getConfiguration('seldia').get('markdown.enabled', true)) {
+      decorator.clearDecorations(editor);
+      return;
+    }
 
-      if (!editor || !editor.document.fileName.match(/\.(md|mdx|rst)$/)) return;
-      if (!vscode.workspace.getConfiguration('seldia').get('markdown.enabled', true)) return;
+    const detector = new BlockDetector(editor.document);
+    activeDetector = detector;
 
-      // Create detector for this document
-      const detector = new BlockDetector(editor.document);
-      activeDetector = detector;
-
-      detector.onBlocksDetected(async (blocks) => {
-        codeLensProvider.updateBlocks(blocks);
+    detector.onBlocksDetected(async (blocks) => {
+      // Keyed by document so side-by-side Markdown files don't show each
+      // other's block lenses.
+      codeLensProvider.updateBlocks(blocks, editor.document.uri);
+      // The await inside updateDecorations can outlive this editor's focus;
+      // decorating a no-longer-visible editor leaves stale highlights.
+      if (vscode.window.activeTextEditor === editor) {
         await decorator.updateDecorations(editor, blocks);
-      });
+      }
+    });
 
-      detector.start();
-    })
+    // Disposing a detector clears the fence highlights its decorations left
+    // on the document's visible editors.
+    detector.onDispose((doc) => {
+      const ed = vscode.window.visibleTextEditors.find((e) => e.document.uri.toString() === doc.uri.toString());
+      if (ed) decorator.clearDecorations(ed);
+    });
+
+    detector.start();
+  };
+
+  // Watch active editor for markdown files. Disposing a detector also clears
+  // that editor's decorations (see BlockDetector.dispose), so switching away
+  // from a Markdown file removes its stale fence highlights.
+  context.subscriptions.push(
+    vscode.window.onDidChangeActiveTextEditor((editor) => watchActiveMarkdown(editor))
   );
 
   // Also scan the initially active editor
-  if (vscode.window.activeTextEditor?.document.fileName.match(/\.(md|mdx|rst)$/)) {
-    const detector = new BlockDetector(vscode.window.activeTextEditor.document);
-    activeDetector = detector;
-    detector.onBlocksDetected(async (blocks) => {
-      codeLensProvider.updateBlocks(blocks);
-      if (vscode.window.activeTextEditor) {
-        await decorator.updateDecorations(vscode.window.activeTextEditor, blocks);
-      }
-    });
-    detector.start();
-  }
+  watchActiveMarkdown(vscode.window.activeTextEditor);
+
+  // The activation-time detector is not tied to any editor switch, so make
+  // sure it is disposed with the extension.
+  context.subscriptions.push(new vscode.Disposable(() => activeDetector?.dispose()));
 
   // ── Commands ───────────────────────────────────────────────────────────────
   const toggleView = vscode.commands.registerCommand('seldia.toggleView', () => {
@@ -132,24 +145,35 @@ export function activate(context: vscode.ExtensionContext) {
   const insertDiagram = vscode.commands.registerCommand('seldia.insertDiagram', () => {
     const editor = vscode.window.activeTextEditor;
     if (!editor) return;
-    editor.edit(eb => {
-      const snippet = '```seldia\ndiagram flowchart "My Diagram" {\n    start: (Start)\n    process: [Process]\n    end: (End)\n    start --> process --> end\n}\n```\n';
-      eb.insert(editor.selection.active, snippet);
-    });
+    // Tab stops ($1) so the inserted block can be named without re-selecting
+    // text; a plain string insert offered none.
+    const snippet = new vscode.SnippetString(
+      '```seldia\ndiagram flowchart "$1" {\n    start: (Start)\n    process: [Process]\n    end: (End)\n    start --> process --> end\n}\n```\n'
+    );
+    void editor.insertSnippet(snippet);
   });
 
+  // Only SVG is produced today (the engine's compile result is an SVG string),
+  // so the save dialog offers SVG alone — offering PNG/PDF filters and then
+  // writing SVG bytes into a .png was a silent corrupt-output bug.
   const exportDiagram = vscode.commands.registerCommand('seldia.exportDiagram', async (sourceArg?: string) => {
     const editor = vscode.window.activeTextEditor;
     if (!editor && !sourceArg) return;
+    // The command is meaningful for SelDiA sources only; running it on, say,
+    // an open .ts file would try to compile TypeScript as DSL.
+    if (!sourceArg && editor && !isSelDiAFilePath(editor.document.uri.path)) {
+      vscode.window.showWarningMessage('SelDiA: open a .sld/.seldia file (or a diagram block) to export it.');
+      return;
+    }
     const source = sourceArg || editor!.document.getText();
     const result = await engine.compile(source, editor?.document.fileName);
     if (!result.ok) {
       vscode.window.showErrorMessage('Compilation failed: ' + result.errors.map(e => e.message).join(', '));
       return;
     }
-    const uri = await vscode.window.showSaveDialog({ filters: { 'SVG': ['svg'], 'PNG': ['png'], 'PDF': ['pdf'] } });
+    const uri = await vscode.window.showSaveDialog({ filters: { 'SVG': ['svg'] } });
     if (uri) {
-      writeFileSync(uri.fsPath, result.value.svg);
+      await vscode.workspace.fs.writeFile(uri, Buffer.from(result.value.svg, 'utf8'));
       vscode.window.showInformationMessage(`$(check) Exported to ${uri.fsPath}`);
     }
   });
@@ -197,7 +221,7 @@ export function activate(context: vscode.ExtensionContext) {
 
     const uri = await vscode.window.showSaveDialog({ filters: { [formatLabel]: [extension] } });
     if (uri) {
-      writeFileSync(uri.fsPath, text);
+      await vscode.workspace.fs.writeFile(uri, Buffer.from(text, 'utf8'));
       vscode.window.showInformationMessage(`$(check) Exported to ${uri.fsPath}`);
     }
   });
@@ -208,7 +232,13 @@ export function activate(context: vscode.ExtensionContext) {
   // anchor plus empty cells (GFM has no spans) and a chart directive is dropped.
   const exportTableToMarkdown = makeExportCommand('seldia.exportTableToMarkdown', 'Markdown', 'md', (t) => t === 'table', exportTableGfm);
 
+  // PDF export drives headless Chrome (puppeteer), which requires a trusted
+  // workspace — declared as such in the manifest's untrustedWorkspaces.
   const exportMarkdownToPdf = vscode.commands.registerCommand('seldia.exportMarkdownToPdf', async () => {
+    if (!vscode.workspace.isTrusted) {
+      vscode.window.showWarningMessage('SelDiA: PDF export is not available in untrusted workspaces.');
+      return;
+    }
     const editor = vscode.window.activeTextEditor;
     if (!editor || !editor.document.fileName.endsWith('.md')) {
       vscode.window.showWarningMessage('Open a .md file first');
@@ -264,7 +294,6 @@ export function activate(context: vscode.ExtensionContext) {
   // Not contributed as a customEditor (that would always show in "Reopen With");
   // opened on demand as a webview panel driven by the same provider.
   const mdEditorProvider = new MarkdownVisualEditorProvider(engine, context.extensionUri);
-  const mdEditorSub = new vscode.Disposable(() => {});
   const openMdVisualCmd = vscode.commands.registerCommand('seldia.openMarkdownVisualEditor', async (arg?: vscode.Uri) => {
     const uri = arg instanceof vscode.Uri ? arg : vscode.window.activeTextEditor?.document.uri;
     if (!uri) {
@@ -320,6 +349,10 @@ export function activate(context: vscode.ExtensionContext) {
   for (const editor of vscode.window.visibleTextEditors) autoOpenMarp(editor.document);
 
   const exportMarpDeck = vscode.commands.registerCommand('seldia.exportMarp', async (target?: vscode.Uri) => {
+    if (!vscode.workspace.isTrusted) {
+      vscode.window.showWarningMessage('SelDiA: Marp export is not available in untrusted workspaces.');
+      return;
+    }
     const docUri = target ?? vscode.window.activeTextEditor?.document.uri;
     if (!docUri || !docUri.fsPath.match(/\.(md|mdx)$/)) {
       vscode.window.showWarningMessage('Open a Marp Markdown file first');
@@ -512,28 +545,43 @@ export function activate(context: vscode.ExtensionContext) {
     toggleView, openPreview, openInteractive, editBlockVisually, editTable, insertDiagram, exportDiagram,
     exportToMermaid, exportToPlantUml, exportTableToMarkdown, exportMarkdownToPdf,
     revealSource, marpProviderSub, openMarpPreviewCmd, exportMarpDeck, marpAutoPreviewSub,
-    mdEditorSub, openMdVisualCmd, openMdTextCmd
+    openMdVisualCmd, openMdTextCmd
   );
 
   // ── Return extendMarkdownIt for built-in Markdown preview integration ─────
-  // Config is read once here, at plugin-construction time — never per token
-  // inside the hot renderer rule. A change to seldia.markdown.captions.enabled
-  // takes effect on the next preview refresh, triggered below.
-  const captionsEnabled = vscode.workspace.getConfiguration('seldia').get<boolean>('markdown.captions.enabled', true);
-  const tocEnabled = vscode.workspace.getConfiguration('seldia').get<boolean>('markdown.toc.enabled', true);
+  // Every setting is passed as an accessor, re-read on each render — the
+  // plugin object is created once at activation, so a boolean captured here
+  // would go stale. A settings change takes effect on the next preview
+  // refresh, triggered by the onDidChangeConfiguration handler below.
+  const captionsEnabled = () => vscode.workspace.getConfiguration('seldia').get<boolean>('markdown.captions.enabled', true);
+  const tocEnabled = () => vscode.workspace.getConfiguration('seldia').get<boolean>('markdown.toc.enabled', true);
   // Tables are read lazily (once per rendered table, not per token) so the
   // setting applies on the next refresh without re-creating the plugin.
   const tablesEnabled = () => vscode.workspace.getConfiguration('seldia').get<boolean>('markdown.tables.enabled', true);
-  const seldiaMarkdownItPlugin = createSelDiAMarkdownItPlugin(engine, { captionsEnabled, tocEnabled, tablesEnabled });
+  const diagramRenderingEnabled = () => vscode.workspace.getConfiguration('seldia').get<boolean>('markdown.enabled', true);
+  const seldiaMarkdownItPlugin = createSelDiAMarkdownItPlugin(engine, { captionsEnabled, tocEnabled, tablesEnabled, diagramRenderingEnabled });
 
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (
         e.affectsConfiguration('seldia.markdown.captions.enabled') ||
         e.affectsConfiguration('seldia.markdown.toc.enabled') ||
-        e.affectsConfiguration('seldia.markdown.tables.enabled')
+        e.affectsConfiguration('seldia.markdown.tables.enabled') ||
+        e.affectsConfiguration('seldia.markdown.enabled')
       ) {
         vscode.commands.executeCommand('markdown.preview.refresh');
+      }
+      // The engine snapshotting seldia.layout.engine is built once at
+      // activation and shared with already-registered providers, so a change
+      // cannot be applied in place — ask for a reload instead of rendering
+      // with a stale engine silently.
+      if (e.affectsConfiguration('seldia.layout.engine')) {
+        void vscode.window.showInformationMessage(
+          'SelDiA: the layout engine change takes effect after a reload.',
+          'Reload Window'
+        ).then((choice) => {
+          if (choice === 'Reload Window') void vscode.commands.executeCommand('workbench.action.reloadWindow');
+        });
       }
     })
   );
@@ -546,5 +594,6 @@ export function activate(context: vscode.ExtensionContext) {
 }
 
 export function deactivate() {
-  console.log('SelDiA extension deactivated');
+  // The active-editor detector and all providers are disposed via
+  // context.subscriptions; nothing else holds host resources.
 }

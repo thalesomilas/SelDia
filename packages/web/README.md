@@ -15,7 +15,7 @@ repo root.
 ## Features
 
 - 🌐 **`<seldia-viewer>`** — Render SelDiA diagrams from DSL source or URL
-- 🎨 **Theme support** — All 5 built-in themes
+- 🎨 **Theme support** — All 7 built-in themes
 - 🔄 **Reactive** — Auto-updates when attributes change
 
 ## Installation
@@ -32,7 +32,11 @@ npm install @seldia/web
 </script>
 
 <seldia-viewer
-  source="diagram flowchart 'Hello' { start: (Start) --> end: (End) }"
+  dsl='diagram flowchart "Hello" {
+  start: (Start)
+  end: (End)
+  start --> end
+}'
   theme="sketchy-light"
 ></seldia-viewer>
 ```
@@ -48,4 +52,4 @@ Or load from a URL:
 
 ## License
 
-MIT
+AGPL-3.0-or-later

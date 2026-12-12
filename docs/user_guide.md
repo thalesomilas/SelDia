@@ -1412,16 +1412,18 @@ The CLI has no config file. Choose the layout engine per diagram with a `layout 
     <!-- Viewer: display a diagram from a .sld file -->
     <seldia-viewer src="./diagram.sld" theme="sketchy-light"></seldia-viewer>
 
-    <!-- Editor: edit a diagram inline -->
-    <seldia-editor diagram="flowchart" theme="sketchy-dark">
-diagram flowchart "Hello" {
+    <!-- Editor: edit a diagram inline (the DSL is set via the `value` property,
+         not as element text content) -->
+    <seldia-editor id="editor" diagram="flowchart" theme="sketchy-dark"></seldia-editor>
+    <script>
+      document.getElementById('editor').value = `diagram flowchart "Hello" {
     start: (Start)
     process: [Do Something]
     end: (End)
 
     start --> process --> end
-}
-    </seldia-editor>
+}`;
+    </script>
 
     <!-- Live mode: editor + preview split -->
     <seldia-live theme="sketchy-light"></seldia-live>
@@ -1429,37 +1431,26 @@ diagram flowchart "Hello" {
 </html>
 ```
 
-### 10.2 React Component
+### 10.2 Using with React
+
+`@seldia/web` ships custom elements only — there is no `@seldia/web/react` subpath or React wrapper component. Use the custom elements directly from JSX and set properties/subscribe to events imperatively:
 
 ```tsx
-import React, { useState } from 'react';
-import { SelDiAViewer, SelDiAEditor } from '@seldia/web/react';
+import { useEffect, useRef, useState } from 'react';
 
 function DiagramPage() {
+    const viewerRef = useRef<HTMLElement>(null);
     const [dsl, setDsl] = useState(`diagram flowchart "Test" {
     start: (Start)
     end: (End)
     start --> end
 }`);
 
-    return (
-        <div style={{ display: 'flex', height: '100vh' }}>
-            <div style={{ flex: 1 }}>
-                <SelDiAEditor
-                    value={dsl}
-                    onChange={setDsl}
-                    theme="sketchy-dark"
-                />
-            </div>
-            <div style={{ flex: 1 }}>
-                <SelDiAViewer
-                    dsl={dsl}
-                    theme="sketchy-dark"
-                    interactive
-                />
-            </div>
-        </div>
-    );
+    useEffect(() => {
+        if (viewerRef.current) viewerRef.current.dsl = dsl;
+    }, [dsl]);
+
+    return <seldia-viewer ref={viewerRef} theme="sketchy-dark" />;
 }
 ```
 
@@ -1471,9 +1462,6 @@ function DiagramPage() {
 | `src` | URL | Load .sld file from URL |
 | `dsl` | string | Inline DSL source |
 | `theme` | string | Theme ID |
-| `interactive` | boolean | Enable zoom/pan/selection |
-| `scale` | number | Display scale |
-| `debug` | boolean | Show debug overlays |
 
 **`<seldia-editor>`:**
 | Attribute | Type | Description |

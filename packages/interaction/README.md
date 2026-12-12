@@ -1,19 +1,21 @@
 # @seldia/interaction
 
-**SelDiA interaction primitives** — Zoom/pan, drag-drop, selection, collapse/expand, tooltips, ARIA, source maps, undo/redo.
+**SelDiA interaction primitives** — the type vocabulary for visual diagram editing and DSL source mapping.
 
-Provides interactive editing capabilities for in-browser SVG diagrams.
+This package is **type-only**: it exports the shared editing vocabulary and
+source-map contracts used to build interactive diagram editors on top of
+SelDiA. It ships no runtime implementation — the reference implementation
+lives in the VS Code extension ([`seldia-vscode`](../vscode-ext)), whose
+webview client and edit session implement these interfaces.
 
 ## Features
 
-- 🔍 **Zoom & Pan** — Scroll wheel zoom, Shift+drag or middle-mouse pan
-- 👆 **Selection** — Click selection, Ctrl+click additive, rubber-band marquee
-- ✋ **Drag & Drop** — Node repositioning with touch support
-- 📦 **Collapse/Expand** — Toggle groups and C4 containers with animation
-- 💬 **Tooltips** — Rich HTML tooltips with delayed show/hide, follow-mouse
-- ♿ **ARIA Accessibility** — Screen reader labels, live region announcements, keyboard navigation
-- 🔄 **Source Maps** — Bidirectional mapping between IR elements and DSL source
-- ↩️ **Undo/Redo** — Configurable undo stack (default 50)
+- 🧩 **Edit operation vocabulary** — move/resize/add/delete nodes and edges, label and style edits, rerouting, z-order, grouping, and `EditTransaction` batching
+- 🎛️ **Editing state types** — `EditMode`, `VisualEditState`, `EditIntent`, `HitTestResult`, `VisualEditManager`, `GestureRecognizer`
+- ↩️ **Undo/Redo contract** — the `UndoRedoManager` interface
+- 🩹 **DSL patching** — `DslPatch` and `TextEdit` types for writing edits back to source
+- 🗺️ **Source maps** — `SourceMap` and per-element entry types for bidirectional IR ↔ DSL source mapping
+- 🔁 **Sync contract** — `SyncController`, `CodeGenerator`, and `DiffPatcher` interfaces
 
 ## Installation
 
@@ -24,17 +26,19 @@ npm install @seldia/interaction
 ## Usage
 
 ```typescript
-import { InteractionManager } from '@seldia/interaction';
+import type {
+  EditMode,
+  VisualEditState,
+  DslPatch,
+  UndoRedoManager,
+  SourceMap,
+  SyncController,
+} from '@seldia/interaction';
 
-const manager = new InteractionManager({
-  onNodeDragEnd: (nodeId, x, y) => { /* sync to source */ },
-});
-
-manager.attach(containerElement);
-manager.setItems(selectableItems);
-manager.registerGroup(collapsibleGroup);
+// Implement these interfaces in your own editor host. See
+// packages/vscode-ext for the reference implementation.
 ```
 
 ## License
 
-MIT
+AGPL-3.0-or-later

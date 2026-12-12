@@ -16,11 +16,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function settle(el: HTMLElement & { updateComplete: Promise<unknown> }) {
+async function settle(el: HTMLElement & { updateComplete: Promise<unknown> }, ms = 50) {
   // compile() is async and calls requestUpdate() when done; wait a couple of
-  // microtask/frame rounds so both the compile and the re-render land.
+  // microtask/frame rounds so both the compile and the re-render land. Pass a
+  // larger ms for <seldia-live>, whose input handling is debounced (~200ms).
   await el.updateComplete;
-  await new Promise((r) => setTimeout(r, 50));
+  await new Promise((r) => setTimeout(r, ms));
   await el.updateComplete;
 }
 
@@ -45,13 +46,23 @@ describe('<seldia-viewer>', () => {
   });
 
   it('fetches src when dsl is empty and renders the result', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({ text: async () => VALID_DSL })));
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, text: async () => VALID_DSL })));
     const el = document.createElement('seldia-viewer') as any;
     el.src = '/diagram.sld';
     document.body.appendChild(el);
     await settle(el);
     expect(fetch).toHaveBeenCalledWith('/diagram.sld');
     expect(el.shadowRoot!.querySelector('svg')).toBeTruthy();
+  });
+
+  it('shows an error box with the HTTP status when src responds !ok', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404, text: async () => '<html>404</html>' })));
+    const el = document.createElement('seldia-viewer') as any;
+    el.src = '/missing.sld';
+    document.body.appendChild(el);
+    await settle(el);
+    expect(el.shadowRoot!.querySelector('svg')).toBeNull();
+    expect(el.shadowRoot!.querySelector('.error')!.textContent).toContain('404');
   });
 
   it('escapes the src URL in the fetch-failure message', async () => {
@@ -70,6 +81,19 @@ describe('<seldia-viewer>', () => {
     await settle(el);
     expect(el.shadowRoot!.querySelector('svg')).toBeNull();
     expect(el.shadowRoot!.querySelector('.error')).toBeNull();
+  });
+
+  it('recompiles with the new theme when the theme property changes', async () => {
+    const el = document.createElement('seldia-viewer') as any;
+    el.dsl = VALID_DSL;
+    document.body.appendChild(el);
+    await settle(el);
+    const before = el.shadowRoot!.querySelector('svg')!.outerHTML;
+    el.theme = 'glow-dark';
+    await settle(el);
+    const after = el.shadowRoot!.querySelector('svg')!.outerHTML;
+    expect(after).toBeTruthy();
+    expect(after).not.toBe(before);
   });
 });
 
@@ -118,7 +142,7 @@ describe('<seldia-live>', () => {
     const ta = el.shadowRoot!.querySelector('textarea')!;
     ta.value = VALID_DSL;
     ta.dispatchEvent(new Event('input'));
-    await settle(el);
+    await settle(el, 300);
     expect(el.shadowRoot!.querySelector('.preview svg')).toBeTruthy();
   });
 
@@ -129,7 +153,7 @@ describe('<seldia-live>', () => {
     const ta = el.shadowRoot!.querySelector('textarea')!;
     ta.value = VALID_DSL;
     ta.dispatchEvent(new Event('input'));
-    await settle(el);
+    await settle(el, 300);
     ta.value = '';
     ta.dispatchEvent(new Event('input'));
     await settle(el);

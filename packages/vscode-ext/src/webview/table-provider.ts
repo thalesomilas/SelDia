@@ -111,7 +111,7 @@ export class SelDiATableEditorPanel {
     this._tableId = table.tableId;
     this._startLine = table.startLine;
     this._source = table.source;
-    this._session = new EditSession(table.source);
+    this._session = new EditSession(table.source, vscode.workspace.getConfiguration('seldia').get<number>('interactive.undoStackSize', 50));
     this._registryKey = key;
 
     panel.webview.html = this.html(panel.webview, extensionUri);
@@ -291,7 +291,7 @@ export class SelDiATableEditorPanel {
     this._mode = 'seldia';
     this._startLine = gt.loc.startLine + 1;
     this._tableId = '';
-    this._session = new EditSession(inner);
+    this._session = new EditSession(inner, vscode.workspace.getConfiguration('seldia').get<number>('interactive.undoStackSize', 50));
     this._expectingVersion = gt.document.version + 1;
     if (!(await vscode.workspace.applyEdit(edit))) {
       this._expectingVersion = undefined;
