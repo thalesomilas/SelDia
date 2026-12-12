@@ -1,6 +1,6 @@
 {
   "name": "@seldia/cli",
-  "version": "1.81.0",
+  "version": "1.82.0",
   "description": "SelDiA CLI: compile, validate, render, export, diff and init diagram-as-code files",
   "type": "module",
   "main": "./dist/index.js",
